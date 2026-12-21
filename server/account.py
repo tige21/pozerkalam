@@ -7,7 +7,7 @@
 секрет Яндекса не покидают сервис, токены выдаются в момент claim и в БД не лежат. Отличие от
 spark: claim требует nonce вкладки, начавшей вход, — sid виден в адресе возврата /play/#auth=<sid>.
 
-Запуск: python3 account.py [serve]; обслуживание: grant | revoke | list | stats | promo (см. --help).
+Запуск: python3 account.py [serve]; обслуживание: grant | revoke | list | stats | sales | promo (см. --help).
 """
 
 import argparse
@@ -29,8 +29,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
+from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 log = logging.getLogger('account')
 
@@ -54,12 +59,16 @@ PAY_REUSE_S = 30 * 60
 REUSE_GRACE = 60
 
 
+def account_db_path(env):
+    state_dir = env.get('STATE_DIRECTORY', '').split(':')[0] or '.'
+    return env.get('ACCT_DB') or os.path.join(state_dir, 'account.db')
+
+
 class Config:
     def __init__(self, env=None):
         e = os.environ if env is None else env
-        state_dir = e.get('STATE_DIRECTORY', '').split(':')[0] or '.'
         self.port = int(e.get('ACCT_PORT', '8788'))
-        self.db = e.get('ACCT_DB') or os.path.join(state_dir, 'account.db')
+        self.db = account_db_path(e)
         self.jwt_secret = e.get('JWT_SECRET', '').encode()
         self.vk_id = e.get('VK_CLIENT_ID', '').strip()
         self.ya_id = e.get('YANDEX_CLIENT_ID', '').strip()
@@ -1273,6 +1282,259 @@ def cli_list(app, a):
               time.strftime('%Y-%m-%d %H:%M', time.localtime(r['last_seen_at']))))
 
 
+def sales_date(value):
+    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+        raise ValueError
+    return date.fromisoformat(value)
+
+
+def sales_bounds(start, end):
+    if end < start or end == date.max:
+        raise ValueError
+    msk = ZoneInfo('Europe/Moscow')
+    return tuple(int(datetime.combine(d, datetime.min.time(), msk).timestamp())
+                 for d in (start, end + timedelta(days=1)))
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError
+    return fields
+
+
+def load_sales_rules():
+    path = os.environ.get('SALES_RULES_FILE')
+    if not path:
+        return {}, []
+    try:
+        rules = json.loads(Path(path).read_text(encoding='utf-8'), object_pairs_hook=unique_fields)
+        if not isinstance(rules, dict) or set(rules) != {'invoices', 'periods'}:
+            raise ValueError
+        invoices = rules['invoices']
+        if not isinstance(invoices, dict) or not isinstance(rules['periods'], list):
+            raise ValueError
+        for key, role in invoices.items():
+            if not re.fullmatch(r'[1-9][0-9]*', key) or role not in ('owner', 'technical', 'player'):
+                raise ValueError
+        periods = []
+        for period in rules['periods']:
+            if not isinstance(period, dict) or set(period) != {'from', 'to', 'accounts'}:
+                raise ValueError
+            lower, upper = sales_bounds(sales_date(period['from']), sales_date(period['to']))
+            accounts = period['accounts']
+            if not isinstance(accounts, dict) or (periods and lower < periods[-1][1]):
+                raise ValueError
+            for key, role in accounts.items():
+                if not re.fullmatch(r'[a-f0-9]{32}', key) or role not in ('owner', 'technical'):
+                    raise ValueError
+            periods.append((lower, upper, accounts))
+        return invoices, periods
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+        log.warning('sales правила классификации недоступны или противоречивы')
+        return {}, []
+
+
+def valid_timestamp(value):
+    return isinstance(value, int) and value > 0
+
+
+def sale_category(row, invoices, periods):
+    if row['test']:
+        return 'test'
+    key = str(row['inv_id'])
+    if key in invoices:
+        return invoices[key]
+    user = row['account_id']
+    if not valid_timestamp(row['created_at']) or not isinstance(user, str) or not re.fullmatch(r'[a-f0-9]{32}', user):
+        return 'unknown'
+    for lower, upper, accounts in periods:
+        if lower <= row['created_at'] < upper:
+            return accounts.get(user, 'player')
+    return 'unknown'
+
+
+@dataclass
+class SalesTotals:
+    created: int = 0
+    pending: int = 0
+    canceled: int = 0
+    paid: int = 0
+    amount: int = 0
+    grants: Counter = field(default_factory=Counter)
+
+    def payments(self):
+        return f"{self.paid} на {money(self.amount).replace('.', ',')} ₽"
+
+
+def grant_status(grants, user, checked_at):
+    if not grants:
+        return 'нет выдачи'
+    if len(grants) > 1:
+        return 'дубли'
+    grant = grants[0]
+    if grant['account_id'] != user:
+        return 'другой получатель'
+    if any(v is not None and not valid_timestamp(v) for v in (grant['revoked_at'], grant['expires_at'])):
+        return 'повреждены'
+    if grant['revoked_at'] is not None:
+        return 'отозваны'
+    if grant['expires_at'] is None:
+        return 'бессрочные'
+    return 'истекли' if grant['expires_at'] <= checked_at else 'срочные'
+
+
+def sales_summary(c, lower, upper, rules, checked_at):
+    groups = {name: SalesTotals() for name in ('player', 'owner', 'technical', 'unknown', 'test')}
+    errors, test_errors = Counter(), Counter()
+    grants = defaultdict(list)
+    for grant in c.execute("SELECT account_id, ref, revoked_at, expires_at FROM entitlements "
+                           "WHERE source='robokassa' AND product=?", (PREMIUM,)):
+        grants[grant['ref']].append(grant)
+    rows = c.execute(
+        "SELECT inv_id, account_id, created_at, paid_at, status, test, amount FROM payments "
+        "WHERE product=? AND ((created_at>=? AND created_at<?) OR (paid_at>=? AND paid_at<?) "
+        "OR (status='paid' AND (typeof(paid_at)!='integer' OR paid_at<=0)))",
+        (PREMIUM, lower, upper, lower, upper))
+    for row in rows:
+        created, paid, status = row['created_at'], row['paid_at'], row['status']
+        issues = test_errors if row['test'] == 1 else errors
+        if row['test'] not in (0, 1) or status not in ('paid', 'pending', 'canceled'):
+            issues['статус или режим'] += 1
+            continue
+        totals = groups[sale_category(row, *rules)]
+        if not valid_timestamp(created):
+            issues['дата создания'] += 1
+        elif lower <= created < upper:
+            totals.created += 1
+            totals.pending += status == 'pending'
+            totals.canceled += status == 'canceled'
+        if status != 'paid':
+            continue
+        if not valid_timestamp(paid):
+            issues['дата оплаты'] += 1
+        elif lower <= paid < upper:
+            if not isinstance(row['amount'], int) or row['amount'] <= 0:
+                issues['сумма'] += 1
+                continue
+            totals.paid += 1
+            totals.amount += row['amount']
+            matches = grants.get(f"inv:{row['inv_id']}")
+            totals.grants[grant_status(matches, row['account_id'], checked_at)] += 1
+    return groups, errors, test_errors
+
+
+def print_sales(groups, errors, test_errors, incomplete):
+    labels = {'player': 'Игроки', 'owner': 'Владелец', 'technical': 'Технические',
+              'unknown': 'Не определено', 'test': 'Тесты'}
+    gross = SalesTotals()
+    for name, totals in groups.items():
+        if name != 'test':
+            gross.paid += totals.paid
+            gross.amount += totals.amount
+    print(f'Боевые оплаты всего — {gross.payments()}')
+    unknown = groups['unknown']
+    if incomplete:
+        print('Итог по игрокам неполный. Проверьте данные и правила классификации.')
+        log.warning('sales без категории создано=%d оплачено=%d, ошибки=%s',
+                    unknown.created, unknown.paid, dict(errors))
+    for label, issues in (('Ошибки данных', errors), ('Ошибки тестовых данных', test_errors)):
+        if issues:
+            print(label, '·', sum(issues.values()), ', '.join(f'{k} ({v})' for k, v in issues.items()))
+    if test_errors:
+        log.warning('sales ошибки тестовых данных=%s', dict(test_errors))
+    players = groups['player']
+    if not incomplete or players.paid:
+        print('Распознано продаж игрокам' if incomplete else 'Продажи игрокам', '·', players.payments())
+    print('Счета по дате создания и текущему статусу. Оплаты по дате подтверждения.')
+    for name, label in labels.items():
+        totals = groups[name]
+        payments = f'оплат {totals.payments()}'
+        if name == 'player' and incomplete:
+            payments = f'распознано оплат {totals.payments()}' if totals.paid else 'число оплат уточняется'
+        print(f'{label} · создано {totals.created}, ожидают {totals.pending}, отменено {totals.canceled}, {payments}')
+        if totals.grants:
+            title = 'Права игроков' if name == 'player' else f'Права ({label})'
+            print('  ' + title, '·', ', '.join(f'{k} {v}' for k, v in sorted(totals.grants.items())))
+            issues = {k: v for k, v in totals.grants.items() if k != 'бессрочные'}
+            if issues:
+                log.warning('sales категория=%s проверить права=%s', name, issues)
+    log.info('sales боевых оплат=%d копеек=%d', gross.paid, gross.amount)
+
+
+def read_rybbit(stream, start, end):
+    payload = stream.read(8193)
+    if len(payload) > 8192:
+        raise ValueError
+    data = json.loads(payload, object_pairs_hook=unique_fields)
+    counts = {'paywall_view', 'paywall_users', 'purchase_start', 'start_users', 'purchase_restore', 'purchase_ok'}
+    if not isinstance(data, dict) or set(data) != counts | {'site', 'date_from', 'date_to'}:
+        raise ValueError
+    if type(data['site']) is not int or data['site'] != 3:
+        raise ValueError
+    if (data['date_from'], data['date_to']) != (start.isoformat(), end.isoformat()):
+        raise ValueError
+    if any(type(data[k]) is not int or data[k] < 0 for k in counts):
+        raise ValueError
+    if data['paywall_users'] > data['paywall_view'] or data['start_users'] > data['purchase_start']:
+        raise ValueError
+    return data
+
+
+def compare_rybbit(start, end, player_sales):
+    try:
+        data = read_rybbit(sys.stdin, start, end)
+    except (ValueError, RecursionError, OSError):
+        print('Сверка Rybbit недоступна. Проверьте источник, период и формат данных.')
+        log.warning('sales сверка Rybbit недоступна')
+        return
+    print('Rybbit · все события сайта 3, включая возможные тесты и проверки владельца')
+    print(f"Показы цены · {data['paywall_view']} у {data['paywall_users']} ID")
+    print(f"Начали покупку · {data['purchase_start']} у {data['start_users']} ID")
+    print(f"Попытки восстановления · {data['purchase_restore']}")
+    signals = data['purchase_ok']
+    print(f'Возвраты с доступом purchase_ok · {signals}')
+    if player_sales is None:
+        print('Сравнение невозможно до уточнения продаж игрокам.')
+    elif signals != player_sales:
+        print(f'Расхождение · сигналов {signals}, продаж игрокам {player_sales}.')
+        log.warning('sales расхождение Rybbit сигналов=%d продаж=%d', signals, player_sales)
+    else:
+        print('Количество совпадает. Связь отдельных событий со счетами не установлена.')
+    log.info('sales Rybbit получено сигналов=%d', signals)
+
+
+def cli_sales(args, parser):
+    try:
+        start, end = sales_date(args.start), sales_date(args.end)
+        lower, upper = sales_bounds(start, end)
+    except (ValueError, OverflowError):
+        parser.error('укажи даты ГГГГ-ММ-ДД по порядку')
+    log.info('sales период=%s..%s МСК', start, end)
+    uri = Path(account_db_path(os.environ)).absolute().as_uri() + '?mode=ro'
+    rules = load_sales_rules()
+    try:
+        with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as c:
+            c.execute('BEGIN')
+            if c.execute('SELECT v FROM schema_version').fetchall() != [(len(MIGRATIONS),)]:
+                log.error('sales несовместимая версия базы')
+                raise SystemExit(1)
+            c.row_factory = sqlite3.Row
+            checked_at = now()
+            groups, errors, test_errors = sales_summary(c, lower, upper, rules, checked_at)
+    except sqlite3.Error as err:
+        log.error('sales ошибка чтения базы (%s)', type(err).__name__)
+        raise SystemExit(1) from None
+    print(f'Премиум · {start:%d.%m.%Y} – {end:%d.%m.%Y} МСК')
+    print(f"Сверка на {datetime.fromtimestamp(checked_at, ZoneInfo('Europe/Moscow')):%d.%m.%Y %H:%M:%S} МСК")
+    incomplete = bool(errors or groups['unknown'].paid or groups['unknown'].created)
+    print_sales(groups, errors, test_errors, incomplete)
+    if args.rybbit_stdin:
+        compare_rybbit(start, end, None if incomplete else groups['player'].paid)
+    else:
+        print('Сверка Rybbit не выполнялась.')
+
+
 def cli_stats(app, a):
     c, t = app.store.conn(), now()
     one = lambda sql, *p: c.execute(sql, p).fetchone()[0]
@@ -1285,7 +1547,7 @@ def cli_stats(app, a):
     print('с прогрессом на сервере: %d' % one('SELECT COUNT(*) FROM progress'))
     for r in c.execute("SELECT product, source, COUNT(*) n FROM entitlements WHERE revoked_at IS NULL "
                        "AND (expires_at IS NULL OR expires_at>?) GROUP BY product, source", (t,)):
-        print('покупка %s (%s): %d' % (r['product'], r['source'], r['n']))
+        print('права %s (%s): %d' % (r['product'], r['source'], r['n']))
     for r in c.execute("SELECT status, test, COUNT(*) n FROM payments GROUP BY status, test ORDER BY status, test"):
         print('платежи %s%s: %d' % (r['status'], ' (тест)' if r['test'] else '', r['n']))
     for r in c.execute("SELECT COALESCE(NULLIF(p.tag, ''), '-') tag, COUNT(*) n FROM promo_redemptions x "
@@ -1357,7 +1619,11 @@ def main(argv=None):
     ls = sub.add_parser('list', help='последние аккаунты')
     ls.add_argument('--name', default='')
     ls.add_argument('--last', type=int, default=20)
-    sub.add_parser('stats', help='сводка по аккаунтам и покупкам')
+    sub.add_parser('stats', help='сводка по аккаунтам, правам и счетам')
+    sales = sub.add_parser('sales', help='оплаты Премиума за период по Москве')
+    sales.add_argument('--from', dest='start', required=True, metavar='ГГГГ-ММ-ДД')
+    sales.add_argument('--to', dest='end', required=True, metavar='ГГГГ-ММ-ДД')
+    sales.add_argument('--rybbit-stdin', action='store_true', help='сверить агрегаты сайта 3 из JSON на stdin')
     pr = sub.add_parser('promo', help='промокоды на премиум')
     ps = pr.add_subparsers(dest='promo_cmd', required=True)
     pa = ps.add_parser('add', help='создать код')
@@ -1374,6 +1640,8 @@ def main(argv=None):
     lvl = os.environ.get('LOG_LEVEL', 'info').upper()
     logging.basicConfig(level=getattr(logging, lvl, logging.INFO), stream=sys.stderr,
                         format='%(asctime)s %(levelname)s %(message)s')
+    if a.cmd == 'sales':
+        return cli_sales(a, sales)
     app = App(Config())
     if a.cmd in (None, 'serve'):
         srv = make_server(app)
