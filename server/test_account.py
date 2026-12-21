@@ -14,6 +14,7 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -22,7 +23,10 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import account  # noqa: E402
@@ -1061,6 +1065,33 @@ class AccountTest(unittest.TestCase):
             os.environ.pop('ACCT_DB'), os.environ.pop('JWT_SECRET')
         self.assertIn('TG2026', shown)
 
+    def test_sales_after_duplicate_notification_and_account_deletion(self):
+        self.go_live()
+        tok = self.login()['access']
+        inv = self.create(tok)['inv']
+        self.assertEqual(self.create(tok)['inv'], inv)
+        rules = Path(self.tmp.name) / 'sales.json'
+        rules.write_text(json.dumps({'invoices': {inv: 'player'}, 'periods': []}))
+
+        def report():
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, self.env, clear=True), redirect_stdout(out):
+                os.environ['SALES_RULES_FILE'] = str(rules)
+                account.main(['sales', '--from', '2020-01-01', '--to', '2099-12-31'])
+            return out.getvalue()
+
+        self.assertIn('Продажи игрокам · 0 на 0,00 ₽', report())
+        for _ in range(2):
+            self.assertEqual(self.notify(inv, secret='lp2-secret')[0], 200)
+            self.assertEqual(len(self.premium(tok)), 1)
+            result = report()
+            self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+            self.assertIn('Права игроков · бессрочные 1', result)
+        self.assertEqual(self.call('DELETE', '/me', token=tok)[0], 200)
+        result = report()
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+        self.assertIn('Права игроков · бессрочные 1', result)
+
     def test_stats_counts_payments_and_promo_by_tag(self):
         tok = self.login()['access']
         self.notify(self.create(tok)['inv'])
@@ -1076,6 +1107,8 @@ class AccountTest(unittest.TestCase):
         self.assertIn('платежи paid (тест): 1', text)
         self.assertIn('платежи pending (тест): 1', text)
         self.assertIn('метка vk: 1', text)
+        self.assertIn('права premium (promo)', text)
+        self.assertNotIn('покупка premium', text)
 
     def test_no_pay_secrets_in_log(self):
         self.log.truncate(0)
@@ -1090,6 +1123,278 @@ class AccountTest(unittest.TestCase):
         self.assertIn('robokassa result', text)
         for secret in ('tp1-secret', 'tp2-secret', 'lp1-secret', 'lp2-secret', tok, body['url']):
             self.assertNotIn(secret, text)
+
+
+class SalesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / 'sales ?#.db'
+        self.store = account.Store(str(self.db))
+        self.addCleanup(self.store.release)
+        self.conn = self.store.conn()
+        self.env = {'ACCT_DB': str(self.db)}
+
+    def report(self, start='2026-11-21', end='2026-12-20', rybbit=None):
+        out = io.StringIO()
+        args = ['sales', '--from', start, '--to', end]
+        if rybbit is not None:
+            args.append('--rybbit-stdin')
+        with mock.patch.dict(os.environ, self.env, clear=True), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            with mock.patch('sys.stdin', io.StringIO(rybbit or '')):
+                account.main(args)
+        return out.getvalue()
+
+    def test_reads_wal_snapshot_without_app_or_writes(self):
+        statements = []
+        connect = sqlite3.connect
+
+        def watch(target, **kwargs):
+            self.assertTrue(kwargs['uri'])
+            self.assertIn('mode=ro', target)
+            conn = connect(target, **kwargs)
+            conn.set_trace_callback(statements.append)
+            return conn
+
+        with mock.patch.object(account, 'App', side_effect=AssertionError), mock.patch.object(sqlite3, 'connect', watch):
+            result = self.report()
+            self.assertIn('Боевые оплаты всего — 0 на 0,00 ₽', result)
+            self.assertIn('21.11.2026', result)
+            self.assertIn('20.12.2026', result)
+        self.assertEqual(statements.count('BEGIN'), 1)
+        self.assertFalse(any(s.lstrip().split()[0].upper() in {'UPDATE', 'INSERT', 'DELETE', 'CREATE', 'ALTER'}
+                             for s in statements))
+
+    def test_rejects_bad_period(self):
+        for start, end in [('2026-02-29', '2026-03-01'), ('2026-12-01', '2026-11-30'),
+                           ('20261101', '2026-12-01'), ('2026-12-01', '9999-12-31')]:
+            with self.subTest(start=start, end=end), self.assertRaises(SystemExit) as exc:
+                self.report(start, end)
+            self.assertEqual(exc.exception.code, 2)
+
+    def test_rejects_absent_empty_or_incompatible_database(self):
+        other = self.db.with_name('absent.db')
+        self.env['ACCT_DB'] = str(other)
+        for state in ('missing', 'empty', 'old'):
+            if state == 'empty':
+                other.touch()
+            if state == 'old':
+                self.conn.execute('UPDATE schema_version SET v=2')
+                self.env['ACCT_DB'] = str(self.db)
+            with self.subTest(state=state), self.assertRaises(SystemExit) as exc:
+                self.report()
+            self.assertEqual(exc.exception.code, 1)
+            if state == 'missing':
+                self.assertFalse(other.exists())
+        self.assertEqual(self.conn.execute('SELECT v FROM schema_version').fetchone()[0], 2)
+
+    def invoice(self, inv, created=1796072400, paid=1796072400, *, status='paid', amount=14900,
+                user='a' * 32, test=0, product='premium'):
+        self.conn.execute('INSERT INTO payments(inv_id, account_id, product, amount, status, test, created_at, paid_at) '
+                          'VALUES (?,?,?,?,?,?,?,?)', (inv, user, product, amount, status, test, created, paid))
+
+    def classify(self, invoices, periods=()):
+        path = self.db.with_suffix('.json')
+        path.write_text(json.dumps({'invoices': invoices, 'periods': periods}), encoding='utf-8')
+        self.env['SALES_RULES_FILE'] = str(path)
+
+    def history(self):
+        self.invoice(101, 1791752400, 1791752400, test=1)
+        self.invoice(102, 1794171600, 1794171600)
+        self.invoice(103, 1795208400, None, status='pending', user='deleted:fixture')
+        self.invoice(104)
+        self.invoice(105, 1796936400, None, status='pending')
+        self.classify({102: 'owner', 103: 'technical', 104: 'player', 105: 'player'})
+
+    def test_december_and_all_time(self):
+        self.history()
+        result = self.report()
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+        self.assertIn('Игроки · создано 2, ожидают 1', result)
+        self.assertIn('Технические · создано 1, ожидают 1', result)
+        result = self.report('2026-10-01')
+        self.assertIn('Боевые оплаты всего — 2 на 298,00 ₽', result)
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+        self.assertIn('Владелец · создано 1, ожидают 0, отменено 0, оплат 1 на 149,00 ₽', result)
+        self.assertIn('Тесты · создано 1, ожидают 0, отменено 0, оплат 1', result)
+
+    def test_boundaries_stored_amounts_and_two_invoices_per_account(self):
+        lo, hi = 1795208400, 1797800400
+        self.invoice(1, lo - 60, lo, amount=999)
+        self.invoice(2, hi - 1, hi - 1, amount=10101)
+        self.invoice(3, hi - 1, hi)
+        self.invoice(4, lo - 1, lo - 1)
+        self.invoice(5, lo, None, status='canceled')
+        self.invoice(6, product='course')
+        self.classify({i: 'player' for i in range(1, 7)})
+        result = self.report()
+        self.assertIn('Продажи игрокам · 2 на 111,00 ₽', result)
+        self.assertIn('Игроки · создано 3, ожидают 0, отменено 1', result)
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', self.report('2026-12-21', '2026-12-21'))
+
+    def test_classification_at_creation_and_explicit_exceptions(self):
+        owner = 'a' * 32
+        self.env['PAY_OWNER_ACCOUNTS'] = owner
+        self.invoice(11, 1795208400)
+        self.invoice(12)
+        self.invoice(13, user='deleted:fixture')
+        self.invoice(14, user='b' * 32)
+        self.invoice(15, user='b' * 32, test=1)
+        self.invoice(16, 1795208400)
+        self.classify({15: 'player', 16: 'player'}, [
+            {'from': '2026-11-21', 'to': '2026-11-30', 'accounts': {owner: 'owner'}},
+            {'from': '2026-12-01', 'to': '2026-12-20', 'accounts': {'b' * 32: 'technical'}}])
+        result = self.report()
+        self.assertIn('Боевые оплаты всего — 5 на 745,00 ₽', result)
+        self.assertIn('Распознано продаж игрокам · 2 на 298,00 ₽', result)
+        for label in ('Технические', 'Владелец', 'Не определено', 'Тесты'):
+            self.assertIn(label + ' · создано 1, ожидают 0, отменено 0, оплат 1', result)
+        self.assertNotIn(owner, result)
+        self.assertNotIn('deleted:', result)
+
+    def test_broken_or_missing_rules_preserve_gross(self):
+        self.invoice(123456789)
+        period = {'from': '2026-11-01', 'to': '2026-12-31', 'accounts': {}}
+        for rules in [None, 'bad', '{"invoices":{"1":"owner","1":"player"},"periods":[]}',
+                      '{"invoices":{"1":"typo"},"periods":[]}', '{"invoices":{},"periods":[]}',
+                      json.dumps({'invoices': {}, 'periods': [period, period]})]:
+            if rules:
+                self.classify({})
+                Path(self.env['SALES_RULES_FILE']).write_text(rules)
+            with self.subTest(rules=rules), self.assertLogs(account.log, 'WARNING') as logs:
+                result = self.report()
+            self.assertIn('Боевые оплаты всего — 1 на 149,00 ₽', result)
+            self.assertIn('Итог по игрокам неполный', result)
+            self.assertNotIn('Продажи игрокам · 0', result)
+            self.assertNotIn('123456789', result + str(logs.output))
+
+    def test_corrupt_rows_are_not_estimated(self):
+        self.invoice(1, paid=None)
+        self.invoice(2, amount='broken')
+        self.invoice(3, amount=0)
+        self.invoice(4, status='mystery')
+        self.invoice(5, test=2)
+        self.invoice(6)
+        self.classify({6: 'player'})
+        with self.assertLogs(account.log, 'WARNING'):
+            result = self.report()
+        self.assertIn('Боевые оплаты всего — 1 на 149,00 ₽', result)
+        self.assertIn('Ошибки данных · 5', result)
+        self.assertIn('Итог по игрокам неполный', result)
+
+    def grant(self, inv, user='a' * 32, source='robokassa', product='premium', revoked=None, expires=None):
+        self.conn.execute('INSERT INTO entitlements VALUES (?, ?, ?, ?, ?, ?, ?)',
+                          (user, product, source, f'inv:{inv}', 1796072400, expires, revoked))
+
+    def test_grants_are_diagnostic_only(self):
+        for i in range(1, 8):
+            self.invoice(i)
+        self.classify({i: 'player' for i in range(1, 8)})
+        self.grant(1)
+        self.grant(2, revoked=1796073000)
+        self.grant(3, expires=1)
+        self.grant(4, user='b' * 32)
+        self.grant(5)
+        self.grant(5, user='b' * 32)
+        self.grant(6, product='course')
+        self.grant(7, source='promo')
+        self.grant(8, source='manual')
+        self.grant(9, source='grandfather')
+        with self.assertLogs(account.log, 'WARNING') as logs:
+            result = self.report()
+        self.assertIn('Продажи игрокам · 7 на 1043,00 ₽', result)
+        for part in ('бессрочные 1', 'отозваны 1', 'истекли 1', 'другой получатель 1',
+                     'дубли 1', 'нет выдачи 2'):
+            self.assertIn(part, result)
+        self.assertNotIn('a' * 32, str(logs.output))
+        self.assertEqual(self.conn.execute('SELECT COUNT(*) FROM entitlements').fetchone()[0], 10)
+
+    def test_rights_do_not_create_payments(self):
+        self.grant(1, source='promo')
+        self.grant(2, source='manual')
+        self.grant(3)
+        self.invoice(3, status='pending', paid=None)
+        self.classify({3: 'player'})
+        self.assertIn('Продажи игрокам · 0 на 0,00 ₽', self.report())
+
+    def rybbit(self, **changes):
+        return json.dumps({'site': 3, 'date_from': '2026-11-21', 'date_to': '2026-12-20',
+                           'paywall_view': 60, 'paywall_users': 18, 'purchase_start': 3, 'start_users': 2,
+                           'purchase_restore': 2, 'purchase_ok': 0, **changes})
+
+    def test_return_events_are_independent_of_sales(self):
+        self.history()
+        self.grant(104)
+        self.assertIn('Сверка Rybbit не выполнялась', self.report())
+        for signals in (0, 1, 2):
+            with self.subTest(signals=signals):
+                result = self.report(rybbit=self.rybbit(purchase_ok=signals))
+                self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+                self.assertIn('Права игроков · бессрочные 1', result)
+                self.assertIn('Показы цены · 60 у 18 ID', result)
+                self.assertIn('Начали покупку · 3 у 2 ID', result)
+                self.assertIn('Попытки восстановления · 2', result)
+                self.assertIn(f'purchase_ok · {signals}', result)
+                self.assertEqual('Расхождение' in result, signals != 1)
+        self.conn.execute("UPDATE payments SET status='pending', paid_at=NULL WHERE inv_id=104")
+        result = self.report(rybbit=self.rybbit(purchase_ok=1))
+        self.assertIn('Продажи игрокам · 0 на 0,00 ₽', result)
+        self.assertIn('Расхождение', result)
+
+    def test_unavailable_analytics_does_not_replace_server_data(self):
+        self.history()
+        self.grant(104)
+        for payload in ['', 'offline', '[]', '{}', self.rybbit(site=2), self.rybbit(site=3.0),
+                        self.rybbit(date_from='2026-11-20'), self.rybbit(date_to='2026-12-21'),
+                        self.rybbit(purchase_start='3'), self.rybbit(purchase_ok=False),
+                        self.rybbit(purchase_restore=-1), self.rybbit(start_users=4),
+                        self.rybbit(paywall_users=61), self.rybbit(secret='do-not-log'),
+                        '{"site":3,' + self.rybbit()[1:], self.rybbit() + ' ' * 9000]:
+            with self.subTest(payload=payload), self.assertLogs(account.log, 'WARNING') as logs:
+                result = self.report(rybbit=payload)
+                self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+                self.assertIn('Сверка Rybbit недоступна', result)
+                self.assertNotIn('purchase_ok · 0', result)
+                self.assertNotIn('do-not-log', result + str(logs.output))
+
+    def test_paid_date_survives_invalid_creation_date(self):
+        self.invoice(1, created='bad')
+        self.invoice(2, created=0)
+        self.classify({1: 'player'}, [{'from': '2026-01-01', 'to': '2026-12-31', 'accounts': {}}])
+        result = self.report()
+        self.assertIn('Боевые оплаты всего — 2 на 298,00 ₽', result)
+        self.assertIn('Распознано продаж игрокам · 1 на 149,00 ₽', result)
+        self.assertIn('Не определено · создано 0, ожидают 0, отменено 0, оплат 1', result)
+        self.assertIn('дата создания (2)', result)
+
+    def test_damaged_grant_does_not_hide_payment(self):
+        self.invoice(1)
+        self.grant(1, expires='bad')
+        self.classify({1: 'player'})
+        result = self.report()
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+        self.assertIn('Права игроков · повреждены 1', result)
+
+    def test_test_data_errors_do_not_block_comparison(self):
+        self.invoice(1, created=1791752400, paid=None, test=1)
+        self.invoice(2)
+        self.classify({2: 'player'})
+        result = self.report(rybbit=self.rybbit())
+        self.assertIn('Ошибки тестовых данных · 1', result)
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', result)
+        self.assertIn('Расхождение · сигналов 0, продаж игрокам 1', result)
+
+    def test_unclassified_sale_is_not_zero_player_revenue(self):
+        self.invoice(1)
+        result = self.report(rybbit=self.rybbit())
+        self.assertIn('Сравнение невозможно', result)
+        self.assertNotIn('Игроки · создано 0, ожидают 0, отменено 0, оплат 0', result)
+
+    def test_sales_does_not_parse_service_secrets_or_price(self):
+        self.env['PREMIUM_PRICE_KOPECKS'] = 'bad'
+        self.invoice(1)
+        self.classify({1: 'player'})
+        self.assertIn('Продажи игрокам · 1 на 149,00 ₽', self.report())
 
 
 if __name__ == '__main__':
