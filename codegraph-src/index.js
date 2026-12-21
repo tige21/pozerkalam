@@ -8113,7 +8113,7 @@ const LEVELS = [
     /* окно — 7 с, как у показа (сегмент gap:7): с порогом 5 при окне 5–7 с карточка говорила «выезжай», а
        показ стоял; поток 30 км/ч проходит 7 с за 58 м */
     {when:s=>s.v<-4.6&&Math.abs(s.vel)<0.3&&s.gap<7,
-     icon:'⏹', act:'Стой: поток идёт — пропусти', blinker:'R',
+     icon:'⏹', act:'Стой: поток идёт — пропусти', move:'stop', blinker:'R',
      goal:{metric:'gap',target:7,dir:'up'},
      why:'Уступить — значит не заставить её даже притормозить. Сомневаешься, успеешь ли, — значит не успеешь: стой.',
      hint:'Стой и пропускай машину слева; выезжай только в чистое окно.', marks:['look'], mirror:'left'},
@@ -14381,8 +14381,8 @@ function updateHUD(){
        довернуть. К «вкатись глубже»/«остановись» не доклеиваем — фаза рядом может
        говорить противоположное («остановись»), и пара превращается в противоречие */
     if(gm) coachCard('almost','◎',gm+(/стоишь под/.test(gm)&&nextStep?' '+nextStep:''));
-    else if(car.sel==='P' && !opt.brakeStart && curPhase?.move==='stop' && !curPhase.nextGear)
-      coachCard('stop','',curPhase.act,null,curPhase);
+    else if(car.sel==='P' && !opt.brakeStart && curPhase && !curPhase.nextGear && (!curPhase.move || curPhase.move==='stop'))
+      coachCard(curPhase.move==='stop'?'stop':'act','',curPhase.act||curPhase.hint,null,curPhase);
     else if(car.sel==='P' && !opt.brakeStart) coachCard('gear','',startPrompt(startDirection()),null,curPhase);
     else if(car.sel==='P') coachCard('gear','⏸',(MOB ? 'P · держи ТОРМОЗ, тапни D или R. '
                               /* «.» из подсказок убрана: на ЙЦУКЕН физическая точка живёт на другой

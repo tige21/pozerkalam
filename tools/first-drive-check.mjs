@@ -602,6 +602,21 @@ await check('справка и старт без старой инструкци
     assert.equal(await promptFits(p,/отпусти пробел/i),wrong==='R'?'D':'R');
     await p.keyboard.up('Space');
   }
+  for(const [n,stop,hint] of [[26,-6.1,/пропусти/i],[20,1.45,/затяни ручник/i],[31,-10.3,/левый поворотник/i]]){
+    await phone.evaluate(([n,stop])=>{
+      loadLevel(n-1);hideOv();simTick(1/60);
+      if(n===26) pressKey('KeyE');
+      pressKey('Enter');
+      for(let i=0;i<2700 && bodyPos().v<stop;i++) simTick(1/60);
+      input.back=true;
+      for(let j=0;j<40;j++) simTick(1/60);
+      pressKey('KeyP');
+      input.back=false;
+    },[n,stop]);
+    assert.equal(await promptFits(phone,hint,40),'P');
+    assert.ok(await phone.evaluate(()=>game.moved && game.hits===0));
+    if(n===26) assert.equal(await promptFits(phone,/D · вперёд/i,400),'P');
+  }
   for(const [n,hint] of [[14,/20 см/],[15,/R.*20 см/],[16,/20 см/],[17,/25 см/],[18,/лини/],[19,/30 см/]]){
     await load(phone,n);
     await promptFits(phone,hint);
