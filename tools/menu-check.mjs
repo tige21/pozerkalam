@@ -637,6 +637,58 @@ await guard('app-menu-player-vehicle', async () => {
     bad.length === 0, bad.join(' | '));
 });
 
+await guard('app-novice-fade',async()=>{
+  const p=await open({width:568,height:320},{touch:true});
+  const r=await p.evaluate(()=>{
+    const next=()=>{game.done=true;setDriveGuide('');doAct('next')};
+    const states=[];
+    openLevel(6,'pick');
+    states.push(!driveGuide);
+    beginLesson('guided','first');
+    for(let i=0;i<3;i++){next();states.push([game.li+1,game.lesson.mode])}
+    const cue=(u,g,v=0)=>{
+      setBody(u,-.35,rad(270));car.sel=g;car.gear=g==='R'?-1:1;
+      car.vel=v;game.moved=true;curPhase=null;phaseTick(0);updateHUD();
+      const el=$('coach').querySelector('.cm');
+      return [el.scrollWidth<=el.clientWidth+1,...[...document.querySelectorAll('.shift-cue,.drive-cue')].map(e=>e.dataset.hold||e.dataset.gear)];
+    };
+    states.push(cue(2,'R',-.4),cue(2,'R'),cue(-6.3,'D',1),cue(-6.3,'D'),cue(-6.3,'R'),cue(-8.5,'D'));
+    next();selectGear('D');holdInput('fwd');
+    for(let k=0;k<60;k++)simTick(1/60);
+    updateHUD();
+    states.push([game.li+1,game.lesson.mode,!driveGuide,car.vel>CAR.creep,!document.querySelector('.shift-cue,.drive-cue')]);
+    openLevel(8,'pick');states.push(cue(-6.3,'D'));
+    return states;
+  });
+  const expected=[true,[10,'guided'],[2,'slow'],[9,'cues'],[true,'back'],[true,'D'],[true,'back'],[true,'R'],[true,'left'],[true,'R'],[1,'manual',true,true,true],[true]];
+  check('подсветка в гараже и самостоятельная парковка (@app-novice-fade)',JSON.stringify(r)===JSON.stringify(expected),JSON.stringify(r));
+});
+
+await guard('app-novice-record',async()=>{
+  const p=await open({width:667,height:375},{touch:true});
+  const result=await p.evaluate(()=>{
+    const name=LEVELS[6].name, prev={n:3,clean:2,best:31.4,bestHits:0};
+    const run=old=>{
+      localStorage.setItem(PROG_KEY,JSON.stringify(old?{[name]:prev}:{}));
+      openLevel(6,'pick');
+      game.restores=2;game.t=12;win();
+      const helped=progOf(name), stats=profStats(), text=ovCard.innerText;
+      const ok=progPassed(name) && nextLevel(6)===9 && stats.passed===1 &&
+        /Пройдено с помощью/.test(text) && !/твой рекорд/.test(text) && !/NaN|undefined/.test(progLine(name)) &&
+        (old?helped.n===4 && helped.clean===2 && helped.best===31.4 && helped.bestHits===0:
+          helped.n===1 && !helped.clean && !Number.isFinite(helped.best) && !/лучшее/.test(text+progLine(name)));
+      doAct('again');game.t=28;win();
+      const after=progOf(name);
+      return ok && after.n===(old?5:2) && after.clean===(old?3:1) && after.best===28 &&
+        progAll()[name].n===(old?4:1) && progAll().__novice_returns_v1.l7===1;
+    };
+    return [run(false),run(true)];
+  });
+  await p.reload();
+  const after=await p.evaluate(()=>[progOf(LEVELS[6].name).n,playTarget().i]);
+  check('подсчёт зачётов и рекордов после возврата (@app-novice-record)',result.every(Boolean)&&after[0]===5&&after[1]===9,JSON.stringify({result,after}));
+});
+
 check('в консоли нет ошибок', errors.length === 0, errors.slice(0, 3).join(' | '));
 const failed = results.filter(r => !r.ok);
 console.log(JSON.stringify({ total: results.length, failed: failed.length, fault: FAULT || null, names: failed.map(r => r.name) }));

@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -75,6 +76,40 @@ function blockRange(html) {
   return a >= 0 && b > a ? [a, b + END.length] : null;
 }
 
+function mapFaces(mesh, transform) {
+  for (let model of Object.values(mesh.bodies || mesh.models)) {
+    for (; model; model = model.lod) model.f = model.f.map(transform);
+  }
+}
+
+function meshDigest(mesh) {
+  return createHash('sha256').update(JSON.stringify(mesh)).digest('hex');
+}
+
+export function packMesh(source) {
+  const mesh = structuredClone(source);
+  const styles = [];
+  mapFaces(mesh, face => {
+    // Заглушки сохраняют порядок ключей для побайтной сверки после распаковки.
+    const style = JSON.stringify({ ...face, i: 0, n: 0 });
+    let k = styles.indexOf(style);
+    if (k < 0) k = styles.push(style) - 1;
+    return [k, face.n, ...face.i];
+  });
+  const text = JSON.stringify({ styles, mesh, sha256: meshDigest(source) });
+  verifiedMesh(text);
+  return text;
+}
+
+export function verifiedMesh(text) {
+  const data = JSON.parse(text);
+  if (!data.mesh) return data;
+  const { mesh, styles, sha256 } = data;
+  mapFaces(mesh, ([k, n, ...i]) => ({ ...JSON.parse(styles[k]), i, n }));
+  if (meshDigest(mesh) !== sha256) throw new Error('не совпал отпечаток модели после распаковки');
+  return mesh;
+}
+
 function check() {
   const html = fs.readFileSync(HTML, 'utf8');
   const size = Buffer.byteLength(html);
@@ -94,13 +129,16 @@ function check() {
     }
   }
   if (!/data-fingerprint="[0-9a-f]{64}"/.test(block)) fails.push('у блока нет data-fingerprint');
-  const tpl = block.match(/<template id="car-mesh">([^<]*)<\/template>/);
-  if (!tpl) fails.push('нет модели кузова <template id="car-mesh">');
-  else { try { const d = JSON.parse(tpl[1]); if (!d.bodies || !['sedan', 'hatch', 'cross'].every((k) => d.bodies[k] && d.bodies[k].f.length)) fails.push('в модели кузова нет седана, хэтчбека или кроссовера'); } catch { fails.push('модель кузова — не JSON'); } }
-  const ptpl = block.match(/<template id="props-mesh">([^<]*)<\/template>/);
-  if (!ptpl) fails.push('нет моделей обустройства <template id="props-mesh">');
-  else { try { const d = JSON.parse(ptpl[1]); if (!d.models || !PROPS_NEED.every((k) => d.models[k] && d.models[k].f.length)) fails.push(`в моделях обустройства нет ${PROPS_NEED.join(', ')}`); } catch { fails.push('модели обустройства — не JSON'); } }
-  log(`index.html ${(size / 1048576).toFixed(2)} МиБ, бюджет ${(BUDGET / 1048576).toFixed(1)} МиБ, блок ${(block.length / 1048576).toFixed(2)} МиБ`);
+  for (const [id, field, names] of [['car-mesh', 'bodies', ['sedan', 'hatch', 'cross', 'muscle']], ['props-mesh', 'models', PROPS_NEED]]) {
+    const tpl = block.match(new RegExp(`<template id="${id}">([^<]*)</template>`));
+    if (!tpl) { fails.push(`нет <template id="${id}">`); continue; }
+    try {
+      const source = verifiedMesh(tpl[1]);
+      for (const k of names) if (!source[field]?.[k]?.f?.length) fails.push(`${id}: нет ${k}`);
+      log(`${id}: ${Buffer.byteLength(JSON.stringify(source))} → ${Buffer.byteLength(tpl[1])} байт`);
+    } catch (e) { fails.push(`${id}: ${e.message}`); }
+  }
+  log(`index.html ${size} байт, бюджет ${BUDGET}, свободно ${BUDGET - size}, блок ${(block.length / 1048576).toFixed(2)} МиБ`);
   if (size > BUDGET) fails.push(`страница ${(size / 1048576).toFixed(2)} МиБ больше бюджета`);
   for (const f of fails) console.error('ПРОВАЛ: ' + f);
   if (!fails.length) log('ok: блок цел, картинки WebP, бюджет соблюдён');
@@ -147,13 +185,13 @@ function build() {
   const mesh = JSON.parse(fs.readFileSync(CAR_MESH, 'utf8'));
   if (mesh.fingerprint !== stamp.fingerprint) throw new Error('модель кузова собрана на других константах — tools/blender/models.py заново');
   mesh.bodies.muscle = JSON.parse(fs.readFileSync(new URL("../../assets/src/player-muscle.json", import.meta.url), "utf8")).body;
-  lines.push(`<template id="car-mesh">${JSON.stringify(mesh)}</template>`);
+  lines.push(`<template id="car-mesh">${packMesh(mesh)}</template>`);
   if (!mesh.bodies || !mesh.bodies.sedan) throw new Error('в car-mesh.json нет кузова sedan — tools/blender/models.py заново');
   log(`car-mesh: ${Object.entries(mesh.bodies).map(([k, b]) => `${k} ${b.f.length}`).join(', ')} граней, ${(JSON.stringify(mesh).length / 1024).toFixed(0)} КБ`);
   if (!fs.existsSync(PROPS_MESH)) throw new Error('нет build/assets/props-mesh.json — сначала Blender -b -P tools/blender/props.py');
   const props = JSON.parse(fs.readFileSync(PROPS_MESH, 'utf8'));
   if (!props.models || !PROPS_NEED.every((k) => props.models[k])) throw new Error(`в props-mesh.json нет ${PROPS_NEED.join(', ')} — tools/blender/props.py заново`);
-  lines.push(`<template id="props-mesh">${JSON.stringify(props)}</template>`);
+  lines.push(`<template id="props-mesh">${packMesh(props)}</template>`);
   log(`props-mesh: ${Object.keys(props.models).length} моделей, ${(JSON.stringify(props).length / 1024).toFixed(0)} КБ`);
   const block = [BEGIN,
     `<div id="assets" hidden data-fingerprint="${stamp.fingerprint}" data-baked="${stamp.baked}" data-cube='${JSON.stringify(cube)}'>`,
@@ -170,5 +208,7 @@ function build() {
   log(`картинок ${lines.length}, ${(total / 1024).toFixed(0)} КБ WebP, в base64 ${(total * 4 / 3 / 1024).toFixed(0)} КБ; index.html ${(Buffer.byteLength(html) / 1048576).toFixed(2)} МБ; отпечаток ${stamp.fingerprint.slice(0, 12)}`);
 }
 
-if (process.argv.includes('--check')) check();
-else build();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--check')) check();
+  else build();
+}
