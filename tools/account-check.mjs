@@ -403,7 +403,7 @@ const ovText = (page) => page.evaluate(() => document.getElementById('overlay').
 
 {
   const st = {};
-  const guest = JSON.stringify({ '1 · Гостевой': { n: 2, clean: 1, best: 40, bestHits: 0 } });
+  const guest = JSON.stringify({ '1 · Гостевой': { n: 2, clean: 1, best: 40, bestHits: 0 }, __novice_returns_v1:{l10:1} });
   const nonce = 'N'.repeat(43);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const page = await ctx.newPage();
@@ -439,7 +439,8 @@ const ovText = (page) => page.evaluate(() => document.getElementById('overlay').
     claim && claim.body.nonce === nonce && r.hash === '' && r.acct === 'Егор Т.' && r.li === 4 && /Егор Т\./.test(r.ov) && r.stored,
     JSON.stringify({ claim: !!claim, hash: r.hash, acct: r.acct, li: r.li }));
   check('гостевой прогресс уходит первым PUT после входа (@acct-guest-merge)',
-    put && put.body.data['1 · Гостевой'] && put.body.data['1 · Гостевой'].clean === 1 && r.prog['1 · Гостевой'], JSON.stringify(put && put.body));
+    put && put.body.data['1 · Гостевой'] && put.body.data['1 · Гостевой'].clean === 1 && r.prog['1 · Гостевой'] &&
+      put.body.data.__novice_returns_v1?.l10===1 && r.prog.__novice_returns_v1?.l10===1, JSON.stringify(put && put.body));
   check('после входа identify в аналитике, токен не лежит в ключах trainer_* (@acct-identify, @acct-no-trainer-keys)',
     r.rb.length === 1 && r.rb[0] === 'acc123456789' && r.leak.length === 0, JSON.stringify({ identify: r.rb, leak: r.leak }));
   await ctx.close();
@@ -1116,6 +1117,23 @@ let offerViewA = [], offerClickA = [];
     link.tab && link.val === 'VK2026' && link.url === '' && /Срок этого промокода закончился/.test(bad) && good.prem && !good.lock
       && /Премиум активен/.test(good.text) && ev.length === 1 && ev[0].tag === 'vk' && (st.redeems || []).join(',') === 'OLD,VK2026',
     JSON.stringify({ link, bad: /Срок/.test(bad), good: { prem: good.prem, lock: good.lock }, ev, redeems: st.redeems }));
+  await ctx.close();
+}
+
+{
+  const st={};
+  const {ctx,page,apiCalls}=await openGame({auth:['vk','yandex'],api:mockApi(st),storage:{...LOGGED,trainer_progress:JSON.stringify({__novice_returns_v1:{l7:1}})}});
+  await page.waitForTimeout(800);
+  const name=await page.evaluate(()=>LEVELS[6].name);
+  st.server={[name]:{n:1,clean:1,best:31.4,bestHits:0}};
+  const r=await page.evaluate(async name=>{
+    await syncNow('test');await syncNow('test');
+    return [progPassed(name),progOf(name)?.n,progOf(name)?.best,progOf(name)?.clean,profStats().passed];
+  },name);
+  const puts=apiCalls.filter(c=>c.path==='/progress');
+  const data=puts.at(-1)?.body.data;
+  check('обмен не удваивает зачёт после возврата (@acct-novice-sync)',r.join(',')==='true,2,31.4,1,1' &&
+    data?.__novice_returns_v1?.l7===1 && data[name]?.n===1,JSON.stringify(r));
   await ctx.close();
 }
 

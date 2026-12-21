@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packMesh, verifiedMesh } from './assets/embed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PW_DIR = process.env.PW_DIR || '/tmp/pw';
@@ -298,6 +299,36 @@ if (okPage.frame.state === 'ready') {
   check('торец бокового корпуса — контур картинки: наружный край выше, чем у борта, у правого тоже; торец в рамке MIR_H (@render-cabin-mirror-outline)',
     ['left', 'right'].every((k) => fr[k].n === fr.need && fr[k].inBox && fr[k].outer > fr[k].inner * 1.08), JSON.stringify(fr));
 }
+const meshes = await okPage.page.evaluate(() => ['car', 'props'].map(name =>
+  document.getElementById(name + '-mesh').content.textContent));
+const originals = meshes.map(verifiedMesh);
+const loader = await okPage.page.evaluate(() => readMesh.toString());
+const before = originals.reduce((sum, m) => sum + Buffer.byteLength(JSON.stringify(m)), 0);
+const after = meshes.reduce((sum, text) => sum + Buffer.byteLength(text), Buffer.byteLength(loader));
+check('компактные модели вместе с загрузчиком освобождают 25 КиБ (@dist-mesh-reserve)',
+  before - after >= 25 * 1024, `${before} → ${after} байт, экономия ${before - after}`);
+
+const carSource = JSON.stringify(originals[0]);
+const carExact = await okPage.page.evaluate(source => {
+  const t = document.getElementById('car-mesh').content;
+  const exact = JSON.stringify(readMesh(t.textContent)) === source && JSON.stringify(readMesh(source)) === source;
+  t.textContent = source;
+  carModel.bodies = {};
+  carModelLoad();
+  return exact && carModel.state === 'ready' && !!carModel.bodies.muscle;
+}, carSource);
+check('кузова в обеих записях совпадают со всеми свойствами граней (@dist-mesh-car)',
+  carExact && packMesh(originals[0]) === meshes[0]);
+
+const damaged = JSON.parse(meshes[0]);
+const lamp = damaged.styles.findIndex(s => JSON.parse(s).lamp);
+const style = JSON.parse(damaged.styles[lamp]);
+delete style.lamp;
+damaged.styles[lamp] = JSON.stringify(style);
+let caught = false;
+try { verifiedMesh(JSON.stringify(damaged)); } catch (e) { caught = /отпечаток/.test(e.message); }
+check('потерю признака фонаря ловит проверка сборки (@dist-mesh-loss)', caught);
+
 await okPage.context.close();
 
 /* ---- свежесть рендера ---- */

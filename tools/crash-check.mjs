@@ -152,6 +152,22 @@ check('doAct без действия не бросает (@app-doact-empty)', em
   await ctx.close();
 }
 
+const recovery=await page.evaluate(()=>{
+  const name=LEVELS[6].name;
+  for(const l7 of [0,-1,'1',.5,true,{},1e30]){
+    localStorage.setItem(PROG_KEY,JSON.stringify({__novice_returns_v1:{l7}}));
+    if(progPassed(name) || progAll().__novice_returns_v1) return 'некорректный счётчик';
+  }
+  for(const [count,len] of [[200,1],[190,370]]){
+    const raw=JSON.stringify(Object.fromEntries(Array.from({length:count},(_,i)=>['a'+i,{label:'a'.repeat(len)}])));
+    localStorage.setItem(PROG_KEY,raw);
+    loadLevel(6);game.restores=1;win();
+    if(localStorage.getItem(PROG_KEY)!==raw || !/не сохрани/i.test(ovCard.innerText)) return 'переполнение '+count;
+  }
+  return 'ok';
+});
+check('защита от ложных зачётов и переполнения (@app-novice-storage)',recovery==='ok',recovery);
+
 await browser.close();
 const failed = results.filter(r => !r.ok);
 console.log(JSON.stringify({ total: results.length, failed: failed.length, names: failed.map(f => f.name) }));

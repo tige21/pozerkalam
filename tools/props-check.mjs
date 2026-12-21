@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packMesh, verifiedMesh } from './assets/embed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PW_DIR = process.env.PW_DIR || '/tmp/pw';
@@ -335,6 +336,20 @@ check('модели Kenney читаются и рисуются; без шабл
   mainDraw.state === 'ready' && mainDraw.models >= 9 && mainDraw.faces > 0 && noDraw.state === 'failed' && noDraw.faces > 0 && noWarn === 1,
   JSON.stringify({ main: mainDraw, nomodel: { ...noDraw, warns: noWarn } }));
 
+const packed = await page.evaluate(() => document.getElementById('props-mesh')?.content.textContent);
+if (packed) {
+  const original = verifiedMesh(packed);
+  const exact = await page.evaluate(source => {
+    const t = document.getElementById('props-mesh').content;
+    const same = JSON.stringify(readMesh(t.textContent)) === source && JSON.stringify(readMesh(source)) === source;
+    t.textContent = source;
+    propModel.M = {};
+    propModelLoad();
+    return same && propModel.state === 'ready' && !!propModel.M['tree-a'].lod;
+  }, JSON.stringify(original));
+  check('деревья и кусты в обеих записях совпадают вплоть до дальних моделей (@dist-mesh-props)',
+    exact && packMesh(original) === packed);
+}
 check('страница без исключений', !main.errors.length && !other.errors.length, main.errors.concat(other.errors).slice(0, 3).join(' | '));
 await browser.close();
 fs.rmSync(NOMODEL, { force: true });
