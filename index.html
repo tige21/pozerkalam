@@ -14516,9 +14516,14 @@ function guideGear(){
   if(driveGuide==='shift') return game.li===BAY_LEVEL?'R':'D';
   return '';
 }
+function rollingCenter(){
+  return driveGuide==='center' && game.lesson.mode==='slow' && turnAngle()>rad(0.25);
+}
 function pauseLesson(){
   if(!driveGuide) return;
-  if(['roll','brake','arc','approach','stop'].includes(driveGuide)) game.waitDrive=true;
+  const atLock=driveGuide==='turn' && car.steer<=-CAR.maxSteer;
+  const straight=driveGuide==='center' && !car.steer && game.li!==REVERSE_LEVEL;
+  if(atLock || straight || rollingCenter() || ['roll','brake','arc','approach','stop'].includes(driveGuide)) game.waitDrive=true;
   for(const k in input) input[k]=false;
   driveCue('');
 }
@@ -14742,7 +14747,7 @@ function driveStep(dt){
     if(angle<=braking*Math.tan(CAR.maxSteer)/CAR.wheelbase || (slow && angle<=rad(1.5)))
       setDriveGuide('center');
   }
-  const movingCenter=slow && driveGuide==='center' && turnAngle()>rad(0.25);
+  const movingCenter=rollingCenter();
   if(movingCenter) cap=0.15;
   if(driveGuide==='center' && (!speed || movingCenter) && !car.steer) setDriveGuide(game.li===REVERSE_LEVEL?'shift':'approach');
   if(driveGuide==='approach'){

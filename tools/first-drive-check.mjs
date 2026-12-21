@@ -916,6 +916,58 @@ await check('инструктор по выбору и потеря фокуса
   }
 });
 
+await check('пауза на границе поворота и выравнивания (@app-novice-choice)',async()=>{
+  const p=await stoppedClock(667);
+  const failures=await p.evaluate(()=>{
+    const failed=[];
+    for(const n of [7,10,2]) for(const mode of n===2?['guided','slow']:['guided']){
+      for(const hz of [60,120]){
+        const until=fn=>{
+          for(let i=0;i<30*hz && !fn();i++) simTick(1/hz);
+          if(!fn()) throw Error(n+' '+mode+' '+hz+' '+driveGuide+' '+fn);
+        };
+        const pause=stage=>{
+          if(hz===60){doAct('pause');doAct('resume')}
+          else window.dispatchEvent(new Event('blur'));
+          advance(.5,hz);
+          const pos=bodyPos();
+          advance(15,hz);
+          const moved=Math.hypot(bodyPos().u-pos.u,bodyPos().v-pos.v);
+          if(moved>1e-6 || car.vel || game.hits || driveGuide!==stage || !game.waitDrive){
+            failed.push({n,mode,hz,stage,moved,driveGuide});
+            return false;
+          }
+          holdInput('fwd');
+          return true;
+        };
+        openLevel(n-1,'pick');beginLesson(mode,'chain');
+        selectGear(n===10?'R':'D');
+        if(n===2){until(()=>driveGuide==='shift');selectGear('R')}
+        until(()=>driveGuide==='turn' && !car.vel);
+        holdInput('left');advance(.25,hz);
+        doAct('pause');doAct('resume');
+        if(game.waitDrive || car.vel || input.left) throw Error('частичный поворот');
+        holdInput('left');until(()=>car.steer===-CAR.maxSteer);
+        if(!pause('turn')) continue;
+        until(()=>driveGuide==='center');
+        if(mode==='slow' && !pause('center')) continue;
+        until(()=>!car.vel || mode==='slow');
+        holdInput('center');until(()=>car.steer===0);
+        if(n===10){
+          doAct('pause');doAct('resume');advance(1,hz);
+          if(driveGuide!=='shift' || game.waitDrive || car.vel) throw Error('жду D');
+          selectGear('D');
+        }else if(!pause('center')) continue;
+        until(()=>driveGuide==='stop');
+        holdInput('back');advance(1,hz);input.back=false;
+        if(!game.parked || game.hits) throw Error('финиш '+n+' '+mode);
+      }
+    }
+    return failed;
+  });
+  assert.deepEqual(failures,[],JSON.stringify(failures));
+});
+
 await check('инструктор и разворот через 180° (@app-novice-bay)',async()=>{
   const p=await stoppedClock(667,1);
   await p.evaluate(()=>{doAct('pause');doAct('guide')});

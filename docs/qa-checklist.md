@@ -1410,7 +1410,7 @@
 
 ### Полное сопровождение в перпендикулярном кармане
 
-`app-novice-bay` · руками · `specs/features/app/novice-path.feature:29`
+`app-novice-bay` · руками · `specs/features/app/novice-path.feature:30`
 
 Ссылка: план № 601, решение владельца от 21.12.2026.
 
@@ -1435,10 +1435,11 @@
 
 - **Когда** на парковке включаю инструктора в паузе, затем отвлекаюсь
 - **Тогда** управление ждёт меня, а выбор действует на текущий уровень
+- **И** после паузы у упора руля или при выравнивании машина ждёт моей команды
 
 ### Подсказки постепенно исчезают
 
-`app-novice-fade` · руками · `specs/features/app/novice-path.feature:34`
+`app-novice-fade` · руками · `specs/features/app/novice-path.feature:35`
 
 Ссылка: план № 601, решение владельца от 21.12.2026.
 
@@ -1475,7 +1476,7 @@
 
 ### Сбавить скорость у кармана и дождаться R
 
-`app-novice-slow` · руками · `specs/features/app/novice-path.feature:24`
+`app-novice-slow` · руками · `specs/features/app/novice-path.feature:25`
 
 Ссылка: план № 601, решение владельца от 21.12.2026.
 
