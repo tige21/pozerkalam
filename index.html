@@ -170,7 +170,7 @@ body.compact #coach.haswhy{pointer-events:auto;cursor:pointer}
 #bar .lever span.on.d{color:#4ade80}
 #bar .lever.deny span,#tgear.deny span[data-gear]{border-color:#f87171!important;color:#f87171}
 #tgear.deny span[data-gear]{background:rgba(190,52,52,.35)}
-/* «нажми меня» на телефоне — тормоз: из P выходят с ним. Кнопка ищется по data-hold, а не
+/* Тормоз при блокировке селектора. Кнопка ищется по data-hold, а не
    по порядку детей: зелёная подсветка ГАЗ раньше висела на :last-child и промахивалась мимо него */
 body.needbrake .tdrive [data-hold="back"]{background:rgba(190,52,52,.8);border-color:#ff9a9a;color:#fff}
 .ok{color:#4ade80!important}.warn{color:#fbbf24!important}.bad{color:#f87171!important}
@@ -6562,7 +6562,7 @@ const LEVELS = [
      icon:'⬇', act:'Проехал — назад до стоп-линии', move:'rev', wheel:'straight',
      goal:{text:'зеркала вровень'},
      hint:'Ты проехал далеко вперёд. Сдай назад до стоп-линии: зеркала вровень.', marks:['ghost','stop']},
-    {icon:'⏹', act:'Стоп! Включи R, руль ВПРАВО до упора', move:'stop', wheel:'lockR',
+    {icon:'⏹', act:'Стоп! Включи R, руль ВПРАВО до упора', move:'stop', nextGear:'R', wheel:'lockR',
      why:'Позиция верная: зеркала вровень с соседом. Останови машину, зажми тормоз, включи R и выкручивай руль вправо до упора ещё на месте.',
      hint:'Позиция верная. Стоп, тормоз, включи R (Enter) и выкручивай руль ВПРАВО до упора.',
      marks:['ghost','stop'], mirror:'right'}
@@ -6626,7 +6626,7 @@ const LEVELS = [
        рисуется, и голая буква «R» перестаёт быть командой — ученик тормозил, выкручивал
        руль и стоял до таймаута, потому что фаза выходит только по включённой задней */
     {when:s=>s.gear>=0,
-     icon:'⏹', act:'Стоп! Включи R, руль ВЛЕВО до упора', move:'stop', wheel:'lockL',
+     icon:'⏹', act:'Стоп! Включи R, руль ВЛЕВО до упора', move:'stop', nextGear:'R', wheel:'lockL',
      hint:'Стоп: тормоз, включи R (Enter) и выкручивай руль ВЛЕВО до упора.',
      marks:['ghost'], mirror:'left'},
     /* угол доходит до 180° и переваливает за него — нормализуем в 0…360, иначе −179° читается как «ещё в начале» */
@@ -7066,7 +7066,7 @@ const LEVELS = [
      icon:'⬇', act:'Проехал — назад до стоп-линии', move:'rev', wheel:'straight',
      goal:{text:'зеркала вровень'},
      hint:'Ты проехал далеко вперёд. Сдай назад до стоп-линии: зеркала вровень.', marks:['ghost','stop']},
-    {icon:'⏹', act:'Стоп! Включи R, руль ВЛЕВО до упора', move:'stop', wheel:'lockL',
+    {icon:'⏹', act:'Стоп! Включи R, руль ВЛЕВО до упора', move:'stop', nextGear:'R', wheel:'lockL',
      why:'Позиция верная: зеркала вровень с соседом. Останови машину, зажми тормоз, включи R и выкручивай руль влево до упора ещё на месте.',
      hint:'Позиция верная. Стоп, тормоз, включи R (Enter) и выкручивай руль ВЛЕВО до упора.',
      marks:['ghost','stop'], mirror:'left'}
@@ -7158,7 +7158,7 @@ const LEVELS = [
      goal:{text:'голубая линия'},
      hint:'Проехал далеко: сдай назад к голубой линии.',
      marks:['ghost','stop']},
-    {icon:'⏹', act:'Стоп! Включи R, руль ВЛЕВО до упора', move:'stop', wheel:'lockL',
+    {icon:'⏹', act:'Стоп! Включи R, руль ВЛЕВО до упора', move:'stop', nextGear:'R', wheel:'lockL',
      hint:'Стоп на линии. Тормоз, включи R (Enter) и выверни руль ВЛЕВО до упора.',
      marks:['ghost','stop','pillars'], mirror:'left'}
   ] },
@@ -7281,7 +7281,7 @@ const LEVELS = [
      hint:'Не попал по оси — выезжай вперёд на метр и заходи вторым приёмом.',
      marks:['edges'], mirror:'left'},
     {when:s=>s.gear>=0,
-     icon:'⏹', act:'Стоп! Включи R, полный ВЛЕВО, крипом', move:'stop', wheel:'lockL',
+     icon:'⏹', act:'Стоп! Включи R, полный ВЛЕВО, крипом', move:'stop', nextGear:'R', wheel:'lockL',
      goal:{metric:'ang',target:30,dir:'down'},
      hint:'Стоп. R, полный руль ВЛЕВО, крипом — пока «угол к цели» не станет меньше 30°.',
      marks:['ghost','stop'], mirror:'left'},
@@ -7706,7 +7706,7 @@ const LEVELS = [
   }; },
   phases:[
     {when:s=>s.gear>0&&s.v>10.6,
-     icon:'⏹', act:'Вперёд некуда: уровень проходят задним ходом', move:'stop',
+     icon:'⏹', act:'Вперёд некуда: уровень проходят задним ходом', move:'stop', nextGear:'R',
      goal:{text:'остановись и включи R'},
      hint:'Вперёд дороги нет: остановись и включи задний ход (Enter).'},
     {when:s=>Math.abs(deg(angNorm(s.th)))>8&&s.gear>=0,
@@ -7771,7 +7771,7 @@ const LEVELS = [
   }; },
   phases:[
     {when:s=>s.blink!=='R'&&s.v<-1,
-     icon:'⬆', act:'Включи правый поворотник (E)', move:'fwd',
+     icon:'⬆', act:'Включи правый поворотник (E)', move:'fwd', blinker:'R',
      goal:{text:'стрелка справа замигает'},
      why:'Любой манёвр к тротуару начинается с поворотника — на экзамене его отсутствие даёт штрафной балл ещё до самого манёвра.',
      hint:'Сначала включи правый поворотник (E) — потом начинай прижиматься.'},
@@ -8854,7 +8854,7 @@ function anDriveTick(){
   if(driveGuide==='retry') anDriveStep('retry');
 }
 function anLevelStart(via){
-  const p=anLevel(game.li); p.via=via;
+  const p=anLevel(game.li); p.via=via; p.brake_start=!!opt.brakeStart;
   if(game.li===DRIVE_LEVEL && !demo){ driveSteps=new Set(); p.assist=!!driveGuide; }
   const handoff=anSource().browser_handoff; if(handoff) p.browser_handoff=handoff;
   if(level && level.def.examRoute) p.exam_mode=examTrain()?'train':'real';
@@ -8914,18 +8914,16 @@ function shiftSel(step){
   const tgt=SEL_ORDER[j], v=Math.abs(car.vel);
   if(driveGuide && (driveGuide!=='ready' || tgt!=='D')) return;
   const deny=(msg)=>{ selWarn=msg; selWarnT=2.4; selBlockT=0.5; tone(200,0.14,0.05); };
-  /* brake-shift interlock: из P выходят только с зажатым тормозом — как на настоящей АКПП,
-     иначе крип срывает машину с места сразу после переключения */
-  if(car.sel==='P' && !input.back){
+  /* В реалистичном режиме тормоз удерживает машину от движения на холостом ходу сразу после выхода из P. */
+  if(opt.brakeStart && car.sel==='P' && !input.back){
     deny(MOB ? 'Держи ТОРМОЗ и переключай — из P выходят с тормозом'
              : 'Зажми тормоз (пробел или S) и переключай — из P выходят с тормозом');
     return;
   }
-  if(tgt==='P' && v>STOP_V){ deny('P включается только на полной остановке — дожми тормоз'); return; }
+  if(tgt==='P' && v>STOP_V){ deny('Для P остановись на тормозе'); return; }
   if((tgt==='R'||tgt==='D') && v>STOP_V){
-    deny('Смена направления только после полной остановки — дожми тормоз'); return; }
-  if(driveIntro && !game.moved && (game.li===DRIVE_LEVEL || game.li===REVERSE_LEVEL))
-    selWarnT=selBlockT=0;
+    deny('Держи тормоз до остановки'); return; }
+  selWarnT=selBlockT=0;
   car.sel=tgt; sndEvent('sel');
 }
 const game = { t:0, hits:0, holdT:0, done:false, li:0, hitCd:0, flash:0, moved:false,
@@ -8972,12 +8970,12 @@ const REFS_NAMES = ['выкл','рамка','с метками'];
    колёс и идеальная линия сливались в кашу поверх обучающих маркеров. G включает всё разом */
 const opt  = { guides:false, trails:false, sound:false, refs:2, marks:true, camMode:CAM_CHASE, camYaw:0, pitch:rad(22),
                dist:9.0, fpYaw:0, fpPitch:rad(-2), fpFov:62, mirrors:true, mirScale:1, prev3rd:CAM_CHASE, gfx:'auto',
-               examMode:'train', traffic:'normal', voice:true,
+               examMode:'train', traffic:'normal', voice:true, brakeStart:false,
                mirAdj:{left:{yaw:0,pitch:0}, right:{yaw:0,pitch:0}, center:{yaw:0,pitch:0}} };
 /* переключатели, которые помнят выбор игрока: и клавиша, и строка настроек пишут через setOpt.
    Ключ показа зеркал — trainer_mirvis: trainer_mirrors уже занят их поворотом */
 const OPT_SAVED={ marks:'trainer_marks', guides:'trainer_guides', trails:'trainer_trails', mirrors:'trainer_mirvis', sound:'trainer_sound',
-  voice:'trainer_voice' };
+  voice:'trainer_voice', brakeStart:'trainer_brake_start' };
 function setOpt(k, v){
   opt[k]=!!v;
   /* иначе examTeardown вернёт прежнее значение поверх только что выбранного */
@@ -9248,7 +9246,7 @@ function restart(){
   car.steer=0; car.vel=0; car.gear=0; car.sel='P'; selWarn=''; selWarnT=0;
   car.blink=null; syncBlinkDom(); car.roll=0;
   car.hand=false; syncHandDom();
-  game.t=0; game.hits=0; game.holdT=0; game.done=false; game.hitCd=0; game.flash=0; game.moved=false;
+  game.t=0; game.hits=0; game.holdT=0; game.done=false; game.hitCd=0; game.flash=0; game.moved=false; game.initialGear='';
   setParked(false);
   trails = {fl:[],fr:[],rl:[],rr:[]}; trailT=0;
   for(const o of level.obs){ o.knocked=false; o._touch=false; o._hitByPlayer=false; }
@@ -13643,7 +13641,7 @@ function renderMirrorInto(b, rect, kind){
 function mirrorLabel(kind){
   const name = kind==='center'?'салонное':(kind==='left'?'левое':'правое');
   const hot = opt.marks && curPhase && curPhase.mirror===kind;
-  if(hot && MOB && driveIntro && game.li===REVERSE_LEVEL && kind==='center') return 'Смотри сюда';
+  if(hot && MOB && game.li===REVERSE_LEVEL && kind==='center') return 'Смотри сюда';
   if(hot) return name+' · смотри сюда';
   const adj=mirAdj(kind), tuned=Math.abs(adj.yaw)>1e-3||Math.abs(adj.pitch)>1e-3;
   if((mirNoteT>0 && tuned) || (mirDrag&&mirDrag.kind===kind) || runsCnt<3) return name;
@@ -14237,12 +14235,23 @@ function setClear(el,d){ setText(el, fmtClear(d)+' м');
 function updateHUD(){
   document.body.classList.toggle('fp', opt.camMode===CAM_FP);
   document.body.classList.toggle('mir', opt.mirrors);
-  const startGear=driveIntro && !driveGuide && !demo && !tut && !game.done && !game.moved
-    ? (game.li===DRIVE_LEVEL?'D':game.li===REVERSE_LEVEL?'R':'') : '';
+  let startGear='';
+  if(!driveGuide && !demo && !tut && !game.done && !game.moved && !examActive()){
+    if(!opt.brakeStart){
+      if(car.sel==='P' || (input.back && car.sel!=='N')) startGear=startDirection();
+    }
+    else if(startDirection()==='R') startGear='R';
+    else if(driveIntro && game.li===DRIVE_LEVEL) startGear='D';
+  }
   const shifting=startGear && (car.sel!==startGear || input.back);
-  const shortMove=driveIntro && MOB && !demo && !tut && curPhase?.shortAct;
+  const beforeStart=shifting && !opt.brakeStart;
+  const wait=beforeStart && curPhase?.move==='stop' && !curPhase.nextGear;
+  const signal=beforeStart && curPhase?.blinker!==car.blink && curPhase?.blinker;
+  const shortMove=MOB && !demo && !tut && curPhase?.shortAct;
   document.body.classList.toggle('shift-lesson',!!(shifting || shortMove));
-  if(driveIntro) shiftCue(MOB && !paused && shifting && car.sel!==startGear ? (input.back?startGear:'brake') : '');
+  shiftCue(MOB && !paused && shifting && !wait && (signal || car.sel!==startGear)
+    ? signal ? '[data-blink="'+signal+'"]' : opt.brakeStart && !input.back ? '[data-hold="back"]' : '#tgear [data-gear="'+startGear+'"]'
+    : '');
   if(MOB){
     document.querySelectorAll('#tgear span[data-gear]').forEach(el=>
       el.classList.toggle('on', el.dataset.gear===car.sel));
@@ -14250,9 +14259,9 @@ function updateHUD(){
     setText($('tviewlbl'), CAMNAME[opt.camMode] || '');
     $('tview').classList.toggle('act', opt.camMode===CAM_FP);
   }
-  /* подсветка «нажми меня»: из P выходят с зажатым тормозом */
+  /* При активном обучении тормоз уже подсвечен самой подсказкой. */
   document.body.classList.toggle('needbrake',
-    MOB && !paused && !driveGuide && !startGear && (selBlockT>0 || (car.sel==='P' && !input.back)));
+    MOB && !paused && !driveGuide && !startGear && (selBlockT>0 || (opt.brakeStart && car.sel==='P' && !input.back)));
   /* DOM трогаем только на изменение: запись innerHTML/textContent каждый кадр — лишний пересчёт стилей */
   setText($('demoBtn'), demo ? '■ Остановить показ' : '▶ Демонстрация');
   const demoVis = (DEMOS[game.li] && !level.practice) ? '' : 'none';
@@ -14333,6 +14342,9 @@ function updateHUD(){
       +(sg&&sg.say ? ' — '+sg.say : '')+' · любая кнопка прерывает', null, {say:sg&&sg.say||''}); }
   else if(game.done) coachCard('ok','✓','Готово!');
   else if(driveGuide) driveCoach();
+  else if(wait) coachCard('stop','',curPhase.act,null,curPhase);
+  else if(signal) coachCard('gear','',(signal==='R'?'Включи правый поворотник':'Включи левый поворотник')
+    +(MOB?'':signal==='R'?' (E)':' (Q)'));
   else if(shifting) shiftCoach(startGear);
   else if(selWarnT>0) coachCard('stop','⚠',selWarn);
   /* выше разбора касания: игрок должен узнать про вторую ошибку раньше, чем про угол удара */
@@ -14351,7 +14363,7 @@ function updateHUD(){
     /* в тренировочном режиме при команде стоит чип селектора: без него первая команда «тронься» приходит
        игроку, стоящему в P, и трогаться нечем. В настоящем режиме инспектор молчит — там это часть проверки */
     const gate = !examFlags().dist ? null
-      : car.sel==='P' ? (MOB ? 'P · тормоз и D' : 'P · тормоз + Enter')
+      : car.sel==='P' ? (opt.brakeStart ? (MOB?'P · тормоз и D':'P · тормоз + Enter') : startPrompt('D'))
       : car.sel==='N' ? 'N · включи D' : null;
     const said=nav.bare||nav.text;
     coachCard('exam', nav.glyph, said.charAt(0).toUpperCase()+said.slice(1), null,
@@ -14369,6 +14381,9 @@ function updateHUD(){
        довернуть. К «вкатись глубже»/«остановись» не доклеиваем — фаза рядом может
        говорить противоположное («остановись»), и пара превращается в противоречие */
     if(gm) coachCard('almost','◎',gm+(/стоишь под/.test(gm)&&nextStep?' '+nextStep:''));
+    else if(car.sel==='P' && !opt.brakeStart && curPhase?.move==='stop' && !curPhase.nextGear)
+      coachCard('stop','',curPhase.act,null,curPhase);
+    else if(car.sel==='P' && !opt.brakeStart) coachCard('gear','',startPrompt(startDirection()),null,curPhase);
     else if(car.sel==='P') coachCard('gear','⏸',(MOB ? 'P · держи ТОРМОЗ, тапни D или R. '
                               /* «.» из подсказок убрана: на ЙЦУКЕН физическая точка живёт на другой
                                  клавише (Slash), и совет «нажми точку» буквально не работал */
@@ -14396,9 +14411,28 @@ function shiftCue(target){
   shiftTarget=target;
   const prev=document.querySelector('#touchui .shift-cue');
   if(prev) prev.classList.remove('shift-cue');
-  if(target) document.querySelector(target==='brake'?'[data-hold="back"]':'#tgear [data-gear="'+target+'"]').classList.add('shift-cue');
+  if(target) document.querySelector(target).classList.add('shift-cue');
+}
+function startDirection(){
+  if(!game.moved && game.initialGear) return game.initialGear;
+  if(!curPhase && level.def.phases && !level.practice){
+    lastClear=clearances();
+    phaseTick(0);
+  }
+  const target=curPhase?.nextGear || (curPhase?.move==='rev'?'R':'D');
+  /* На месте выбор ошибочной передачи уже меняет фазу. До движения сохраняем исходное направление. */
+  if(!game.moved) game.initialGear=target;
+  return target;
+}
+function startPrompt(target){
+  return 'Нажми '+(MOB?target:'Enter')+(target==='R'?' · назад':' · вперёд');
 }
 function shiftCoach(target){
+  if(!opt.brakeStart && car.sel==='P'){
+    const p=!level.city && precDef();
+    const goal=!p?'':!p.side?'стоп на линии':(p.side==='right'?'справа ':'стоп в ')+Math.round(p.target*100)+' см';
+    return coachCard('gear','',startPrompt(target)+(goal?' · '+goal:''));
+  }
   const move=target==='D'?'fwd':'rev';
   let cue;
   if(car.sel===target) cue=MOB?'Отпусти тормоз':'Отпусти пробел';
@@ -14424,16 +14458,24 @@ function setDriveGuide(stage){
   driveGuide=stage;
   document.body.classList.toggle('drive-lesson',!!stage);
   document.body.classList.toggle('drive-steer',stage==='turn' || stage==='center');
+  driveCue(stage);
+}
+function driveCue(stage){
   const prev=document.querySelector('#touchui .drive-cue');
+  const target=stage==='ready' && opt.brakeStart && !input.back ? '[data-hold="back"]' : DRIVE_CUES[stage];
+  if(prev && target && prev.matches(target)) return;
   if(prev) prev.classList.remove('drive-cue');
-  if(DRIVE_CUES[stage]) document.querySelector(DRIVE_CUES[stage]).classList.add('drive-cue');
+  if(target) document.querySelector(target).classList.add('drive-cue');
 }
 function driveCoach(){
+  if(driveGuide==='ready') driveCue(paused?'':'ready');
   if(game.parked) return coachCard('ok','',MOB?'В кармане!':'В кармане! Нажми Y',null,{finish:true});
   if(input.back && ['roll','arc','approach'].includes(driveGuide))
     return coachCard('gear','','Отпусти тормоз');
   const prompt={
-    ready:MOB?'Нажми D. Тормоз держу':'Нажми Enter. Я держу тормоз',
+    ready:!opt.brakeStart?startPrompt('D'):MOB
+      ? (input.back?'Вторым пальцем нажми D':'Держи ТОРМОЗ')
+      : (input.back?'Держи пробел и нажми Enter':'Держи пробел'),
     roll:'У кармана я остановлю машину',
     turn:MOB?'Держи ◀ влево до упора':'Держи стрелку влево до упора',
     arc:'Отпусти. Машина поворачивает',
@@ -14495,6 +14537,7 @@ const TUT=[
    done:()=> Math.abs(car.vel)*3.6>=5}
 ];
 function maybeStartTut(){
+  if(!opt.brakeStart || driveGuide || startDirection()==='R') return;
   let seen=true; try{ seen=localStorage.getItem('trainer_drive')==='1'; }catch(e){}
   /* только с нетронутого старта: вернувшемуся в движении игроку «зажми тормоз» — шум */
   if(!seen && !demo && !tut && car.sel==='P' && !game.moved) tut={i:0};
@@ -15443,6 +15486,7 @@ function doAct(a){
   if(a==='mainmenu'){ if(demo) stopDemo(); menuGo('main'); return; }
   if(a==='editor'){ openEditor(editorSource()); return; }
   if(a==='tour'){
+    tourRequested=true;
     try{ for(const k of ['trainer_hint','trainer_seen','trainer_drive']) localStorage.removeItem(k); }catch(e){}
     console.info('[menu] обучение сброшено');
     if(menu.root==='main'){ menu.note='Покажем, когда начнёшь уровень.'; menuGo('help', menu.tab, menu.from); }
@@ -15512,11 +15556,11 @@ function doAct(a){
 }
 /* одна колонка «клавиша — действие» по группам: в панели 560 px две колонки по 260 px рвали каждую строку на
    две-три, и пара «клавиша · действие · клавиша · действие» в одной строке не читалась */
-const CTRL_GROUPS=[
+function ctrlGroups(){ return [
   ['Вождение', [
-    ['W ↑','газ; в R — назад'], ['S ↓','тормоз'], ['Space','тормоз, как S; из P — только с ним'],
+    ['W ↑','газ, в R назад'], ['S ↓','тормоз'], ['Space',opt.brakeStart?'тормоз, как S. Для выхода из P держи тормоз':'тормоз, как S'],
     ['A ←','руль влево'], ['D →','руль вправо'], ['X','руль в ноль'],
-    ['Enter','<b>D ⇄ R</b> одним нажатием'], ['P','паркинг'], [', .','селектор на одну позицию'],
+    ['Enter',opt.brakeStart?'<b>D ⇄ R</b> одним нажатием':'старт по подсказке, затем <b>D ⇄ R</b>'], ['P','паркинг'], [', .','селектор на одну позицию'],
     ['<b>P R N D</b>','клик по букве в панели'],
     ['Q E','поворотники — до каждого манёвра'],
     ['J','ручник — держит на уклоне']]],
@@ -15532,10 +15576,11 @@ const CTRL_GROUPS=[
     ['L','уровни'], ['1…9','уровни 1–9'], ['K','редактор площадки'],
     ['Y','завершить, когда стоишь в зоне'], ['R','заново'], ['M','звук'], ['H','помощь'],
     ['Ё','повторить команду экзамена'], ['Esc','пауза и меню']]]];
+}
 function ctrlHTML(){
   const keys=k=>k.indexOf('<')===0 ? k : k.split(' ').map(x=>x==='1…9' ? '<span class="kbd">1</span>…<span class="kbd">9</span>'
     : '<span class="kbd">'+x+'</span>').join('');
-  return CTRL_GROUPS.map(([h, rows])=>'<h2>'+h+'</h2><ul class="keys">'
+  return ctrlGroups().map(([h, rows])=>'<h2>'+h+'</h2><ul class="keys">'
     +rows.map(([k, d])=>'<li><span class="kk">'+keys(k)+'</span><span>'+d+'</span></li>').join('')+'</ul>').join(''); }
 /* уровни по жанрам: в одной сетке из 32 карточек дриллы на габариты и город терялись среди дворовых
    манёвров. Карточки всех вкладок лежат в разметке, видна одна — гейты и вход по .lvcard[data-lvl]
@@ -15601,10 +15646,14 @@ function levelPickHTML(tab){
   if(tab==='yard' && !MOB) s+='<p class="mnote">Первые девять уровней открываются и клавишами 1…9.</p>';
   return s+'</div>';
 }
+function startHelp(){
+  if(opt.brakeStart) return MOB?'Для выхода из P держи тормоз.':'Для выхода из P держи тормоз и нажми Enter.';
+  return MOB?'Нажми D для движения вперёд или R для движения назад.':'Нажми Enter, чтобы поехать по подсказке.';
+}
 function touchCtrlHTML(){ return ''
   +'<ul>'
   +'<li><b>◀ ▶</b> слева — руль, <b>0</b> — руль в ноль</li>'
-  +'<li><b>ГАЗ</b> и <b>ТОРМОЗ</b> справа; из P — только с зажатым ТОРМОЗОМ</li>'
+  +'<li><b>ГАЗ</b> и <b>ТОРМОЗ</b> справа. '+startHelp()+'</li>'
   +'<li><b>P R N D</b> внизу — тап по букве; в D и R машина ползёт без газа</li>'
   +'<li>Руль до упора: на месте ~'+LOCK_STILL_S+' с, в качении ~'+LOCK_ROLL_S+' с — крути на ходу</li>'
   +'<li><b>❚❚</b> справа вверху — пауза: задание, настройки, уровни</li>'
@@ -15712,7 +15761,7 @@ function menuHelpHTML(tab){
     /* абзац про кинематику и проход камеры был про то, как сделано, а игроку нужно, как машина едет */
     +'<h2>Как едет машина</h2><ul class="startlist">'
     +'<li>Радиус разворота по задней оси — 3,8 м, по габаритам — 5,9 м.</li>'
-    +'<li>Автомат: в D и R машина ползёт без газа, из P — только с зажатым тормозом.</li>'
+    +'<li>На D и R машина ползёт без газа. '+startHelp()+'</li>'
     +'<li>Руль до упора: на месте ~'+LOCK_STILL_S+' с, в качении ~'+LOCK_ROLL_S+' с — в тесноте крути на ходу.</li>'
     +'<li>Выше 8 км/ч руль сам возвращается к нулю.</li></ul>';
   else s+=(MOB ? touchCtrlHTML() : ctrlHTML());
@@ -15911,13 +15960,15 @@ function runCount(){
     driveIntro=true;
     setDriveGuide('ready');
     tut=null;
-    try{ for(const k of ['trainer_hint','trainer_seen','trainer_drive']) localStorage.setItem(k,'1'); }catch(e){}
+    if(!tourRequested) try{ for(const k of ['trainer_hint','trainer_seen','trainer_drive']) localStorage.setItem(k,'1'); }catch(e){}
   }
   try{ localStorage.setItem('trainer_runs',String(runsCnt)); }catch(e){}
   return true;
 }
+let tourRequested=false;
 function firstRunChain(){
-  if(driveGuide) return;
+  if(!tourRequested) return;
+  tourRequested=false;
   let seen=true, seenOnb=true;
   try{ seen = localStorage.getItem('trainer_hint')==='1';
        seenOnb = localStorage.getItem('trainer_seen')==='1'; }catch(e){}
@@ -15987,7 +16038,7 @@ function menuProfileHTML(){
 /* ---------- настройки ---------- */
 /* одна таблица на все переключатели: строка знает, как прочитать значение и как его применить.
    Применение идёт теми же путями, что клавиши, — запись в localStorage не дублируется */
-const SET_TABS=[['screen','Экран'],['hints','Подсказки'],['mirrors','Зеркала'],['vehicle','Автомобиль'],['sound','Звук и поток']];
+const SET_TABS=[['screen','Экран'],['vehicle','Автомобиль'],['hints','Подсказки'],['mirrors','Зеркала'],['sound','Звук и поток']];
 function setGfx(v){
   opt.gfx=v;
   try{ localStorage.setItem('trainer_gfx', v); }catch(e){}
@@ -16019,6 +16070,13 @@ function setTraffic(v){
 }
 function fullAvail(){ const el=document.documentElement; return !!(el.requestFullscreen || el.webkitRequestFullscreen); }
 const SETTINGS=[
+  {id:'brakeStart',tab:'vehicle',label:'Старт',kind:'seg',vals:[[false,'Простой'],[true,'Реалистичный']],
+   desc:()=>opt.brakeStart?'Для выхода из P держи тормоз':MOB?'Нажми D или R, чтобы поехать без педалей':'Нажми Enter, чтобы поехать без педалей',
+   get:()=>opt.brakeStart,set:v=>{
+     setOpt('brakeStart',v);
+     if(!v) tut=null;
+     selWarnT=selBlockT=0;
+   }},
   {id:'vehicle', tab:'vehicle', label:'Кузов', kind:'seg', vals:[['sedan','Седан'],['muscle','Чёрный маслкар']],
    show:()=>carModel.state==='ready' && !!carModel.bodies.muscle,
    desc:()=>'Выбранный кузов появится в следующем заезде. Управление и габариты те же.',
@@ -16200,13 +16258,12 @@ function pressKey(code){
     case 'KeyL': if(menu.scr!=='levels') showLevelPick(); break;
     case 'KeyK': if(editor) closeEditor(); else openEditor(editorSource()); break;
     case 'Delete': case 'Backspace': if(editor) edAction({act:'del'}); break;
-    case 'Period': case 'NumpadDecimal': shiftSel(1); break;
-    case 'Comma':                        shiftSel(-1); break;
-    /* одно нажатие меняет направление — в манёвре это самое частое действие,
-       правила АКПП те же: полная остановка и зажатый тормоз */
+    case 'Period': case 'NumpadDecimal': if(!paused) shiftSel(1); break;
+    case 'Comma': if(!paused) shiftSel(-1); break;
+    /* В манёвре чаще всего меняют направление. Только из P в простом режиме первую передачу задаёт упражнение. */
     case 'Enter': case 'NumpadEnter':
       if(paused) break;
-      selectGear(car.sel==='R' ? 'D' : (car.sel==='D' ? 'R' : 'D')); break;
+      selectGear(car.sel==='P' && !opt.brakeStart ? startDirection() : car.sel==='D'?'R':'D'); break;
     case 'KeyP': if(paused) break;
       selectGear('P'); break;
     case 'ShiftLeft': case 'ShiftRight': input.lookBack=true; break;
@@ -16255,6 +16312,7 @@ window.addEventListener('keydown',e=>{
   if(typingInField(e)) return;
   initAudio();
   const a=KEYMAP[e.code];
+  if(e.repeat && ['Enter','NumpadEnter','Period','NumpadDecimal','Comma'].includes(e.code)) return;
   if(demo && (a || e.code==='Period' || e.code==='Comma')) stopDemo();
   /* на паузе стрелки и пробел не перехватываем — ими листают длинный оверлей */
   if(a){ if(paused) return; holdInput(a); e.preventDefault(); return; }
@@ -17451,10 +17509,7 @@ document.querySelectorAll('#touchui [data-hold]').forEach(el=>bindHold(el, el.da
 /* тап по букве ведёт рычаг по одной позиции, соблюдая те же запреты */
 function selectGear(target){
   if(driveGuide==='ready' && target==='D'){
-    const brake=input.back;
-    input.back=true;
     shiftSel(SEL_ORDER.indexOf('D')-SEL_ORDER.indexOf('P'));
-    input.back=brake;
     if(car.sel==='D') setDriveGuide('roll');
     return;
   }
@@ -17584,7 +17639,7 @@ function showTouchHelp(){
   };
   /* сначала нижняя полоса — у её кнопок одно естественное место, над ними; углы подстраиваются после */
   mark('.tsteer','◀ ▶ — руль, 0 — руль в ноль');
-  mark('#tgear','Тапни D — вперёд, R — назад');
+  mark('#tgear',opt.brakeStart?'Держи тормоз и выбери D или R':'D · вперёд, R · назад');
   mark('#tview','ВИД — салон, сверху, сзади');
   mark('.tdrive','ГАЗ и ТОРМОЗ');
   mark('#pauseBtn','Пауза: задание, настройки, уровни', true);
@@ -17606,7 +17661,7 @@ function onbSteps(){
     {sel:'#coach', text:'Что делать сейчас. Кромка: голубая — действие, красная — запрет, оранжевая — касание, жёлтая — почти у цели. «?» — почему так.'},
     {sel:'#angVal', text:'«Угол к цели» — насколько машина довёрнута к оси парковки. «До 45°» в карточке — это число.'},
     {sel:'#cf', text:'«Зазоры» до препятствий с четырёх сторон, как у парктроника. «0,3 м сзади» в карточке — смотри сюда.'},
-    {sel:'#gearVal', text:'Селектор: Enter — D ⇄ R, из P — только с зажатым тормозом (S или пробел). По буквам можно кликнуть.'},
+    {sel:'#gearVal', text:startHelp()+' Enter переключает D и R. По буквам можно кликнуть.'},
     {sel:MOB?'#trestart':'#demoBtn', text:MOB?'⟲ — начать уровень заново.':'Не выходит — «Демонстрация»: машина проедет сама и объяснит каждый шаг.'}
   ].filter(s=>{ const el=document.querySelector(s.sel);
     return el && el.getBoundingClientRect().width>0; });
