@@ -1183,6 +1183,33 @@ for(const {li,key,legacy} of returnCases){
   await ctx.close();
 }
 
+for(const {li,key,legacy} of returnCases){
+  const st={server:{__novice_returns_v1:{[key]:2}}};
+  const {ctx,page,apiCalls}=await openGame({auth:['vk'],api:mockApi(st),storage:LOGGED});
+  await page.waitForFunction(()=>acct && !syncBusy);
+  const old=await legacyPage(ctx,legacy);
+  await old.waitForFunction(()=>acct && !syncBusy);
+  await page.evaluate(li=>{ loadLevel(li); hideOv(); game.restores=1; },li);
+  await old.evaluate(real=>{
+    if(real) progAdd(LEVELS[6].name,21,0);
+    else localStorage.setItem(PROG_KEY,'{}');
+  },!!legacy);
+  await page.waitForFunction(key=>!JSON.parse(localStorage.getItem(PROG_KEY))[RETURNS_KEY]?.[key],key);
+  const result=await page.evaluate(async()=>{
+    win();
+    const count=game.prog?.returns;
+    await syncNow('test');
+    localStorage.removeItem(PROG_KEY);
+    progAll();
+    localStorage.setItem(PROG_KEY,'{}');
+    return {count,reset:!progOf(level.def.name)};
+  });
+  const sent=apiCalls.filter(c=>c.path==='/progress').at(-1)?.body.data.__novice_returns_v1?.[key];
+  check('подтверждённые зачёты не теряются при записи в старой вкладке (@acct-parking-legacy-count)',
+    result.count===3 && sent===3 && result.reset,JSON.stringify({key,sent,...result}));
+  await ctx.close();
+}
+
 async function legacyReturnLogin({li,key,legacy,code},switchUser,during=false){
   const st={};
   const {ctx,page,apiCalls}=await openGame({auth:['vk'],api:mockApi(st)});

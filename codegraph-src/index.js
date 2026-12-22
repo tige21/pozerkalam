@@ -15357,9 +15357,10 @@ async function syncNow(why, keepalive){
       if(cur!==sent){ syncSoon(); return; }
       try{
         localStorage.setItem(PROG_KEY, JSON.stringify(r.json.data));
-        for(const {key,pending} of RETURN_RESERVES){
+        for(const {key,pending,confirmed} of RETURN_RESERVES){
+          const count=r.json.data[RETURNS_KEY]?.[key];
           const n=Number(localStorage.getItem(pending+owner));
-          if(n>0 && r.json.data[RETURNS_KEY]?.[key]>=n) localStorage.removeItem(pending+owner);
+          if(keepReturn(confirmed+owner,count) && n>0 && count>=n) localStorage.removeItem(pending+owner);
         }
       }catch(e){}
       console.info('[sync] '+why+': уровней '+Object.keys(local).length+' → '+Object.keys(r.json.data).length+', rev '+r.json.rev);
@@ -17464,7 +17465,11 @@ function drawIdealPath(){
 /* прогресс: без него нет цикла повторения, а повторение и есть обучение */
 const PROG_KEY='trainer_progress';
 const RETURNS_KEY='__novice_returns_v1';
-const RETURN_RESERVES=['l9','l1'].map(key=>({key,guest:'pz_guest_'+key,pending:'pz_pending_'+key+':'}));
+const RETURN_RESERVES=['l9','l1'].map(key=>({key,guest:'pz_guest_'+key,pending:'pz_pending_'+key+':',confirmed:'pz_confirmed_'+key+':'}));
+function savedReturns({pending,confirmed},id){
+  const count=key=>{ const n=Number(localStorage.getItem(key+id)); return Number.isSafeInteger(n)?n:0; };
+  return Math.max(0,count(pending),count(confirmed));
+}
 function keepReturn(key,n){
   if(!Number.isSafeInteger(n) || n<=0) return false;
   try{
@@ -17520,17 +17525,17 @@ function progAll(){
       if(p.practice!==undefined && (!p.practice || typeof p.practice!=='object' || Array.isArray(p.practice))) delete p.practice;
       else if(p.practice){ const r=p.practice; r.n=+r.n||0; r.passed=+r.passed||0; r.clean=+r.clean||0; } }
     if(!r){
-      for(const {guest,pending} of RETURN_RESERVES){
+      for(const {guest,pending,confirmed} of RETURN_RESERVES){
         if(localStorage.getItem(guest)) localStorage.removeItem(guest);
-        for(const k of Object.keys(localStorage)) if(k.startsWith(pending)) localStorage.removeItem(k);
+        for(const k of Object.keys(localStorage)) if(k.startsWith(pending) || k.startsWith(confirmed)) localStorage.removeItem(k);
       }
     }else if(authRead()?.acct.id===acct?.id){
       /* Старая вкладка при входе стирает незнакомые зачёты из прогресса. Резерв может забрать
          только вкладка с актуальным профилем, после записи привязки к аккаунту. */
-      for(const {key,guest,pending} of RETURN_RESERVES){
+      for(const reserve of RETURN_RESERVES){
+        const {key,guest,pending}=reserve;
         const saved=Number(localStorage.getItem(guest));
-        const own=acct?Number(localStorage.getItem(pending+acct.id)):0;
-        const n=Math.max(Number.isSafeInteger(saved)?saved:0,Number.isSafeInteger(own)?own:0);
+        const n=Math.max(Number.isSafeInteger(saved)?saved:0,acct?savedReturns(reserve,acct.id):0);
         if(n<=0) continue;
         const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
         counts[key]=Math.max(counts[key]||0,n);
@@ -17579,8 +17584,8 @@ function progReturn(){
        До обновления профиля этот зачёт принадлежит первому владельцу попытки. */
     const pending=reserve.pending+owner;
     let prior;
-    try{ prior=Number(localStorage.getItem(pending)); }catch(e){ return null; }
-    const n=Math.max(current===owner?counters[key]||0:0,Number.isSafeInteger(prior)?prior:0)+1;
+    try{ prior=savedReturns(reserve,owner); }catch(e){ return null; }
+    const n=Math.max(current===owner?counters[key]||0:0,prior)+1;
     if(!keepReturn(pending,n)) return null;
     counters[key]=n;
     if(current!==owner) return progOf(level.def.name,a);
