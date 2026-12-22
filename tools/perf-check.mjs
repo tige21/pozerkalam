@@ -34,10 +34,14 @@ catch { console.error(`playwright-core не найден в ${PW_DIR}`); process
 
 const url = process.env.URL || 'file://' + path.join(ROOT, 'index.html');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--no-sandbox'] });
+async function openGame(p, target=url) {
+  if (target.startsWith('file:')) await p.route(/^https?:/, route => route.abort());
+  await p.goto(target);
+}
 const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 const errors = [];
 page.on('pageerror', (e) => { if (!/ServiceWorker/.test(String(e))) errors.push(String(e).split('\n')[0]); });
-await page.goto(url + (url.includes('?') ? '&' : '?') + 'nocache=' + Date.now());
+await openGame(page, url + (url.includes('?') ? '&' : '?') + 'nocache=' + Date.now());
 await page.waitForFunction(() => typeof LEVELS !== 'undefined' && LEVELS.length > 0, null, { timeout: 30000 });
 await page.evaluate((fault) => {
   for (const k of ['trainer_seen', 'trainer_drive', 'trainer_hint', 'pz_offer']) try { localStorage.setItem(k, '1'); } catch (e) {}
@@ -72,10 +76,9 @@ const check = (name, ok, info) => { results.push({ name, ok, info }); console.lo
     JSON.stringify({ failures, r }));
 }
 {
-  const fresh = async () => {
-    const p = await browser.newPage();
-    if (url.startsWith('file:')) await p.route(/^https?:/, route => route.abort());
-    await p.goto(url);
+  const fresh = async options => {
+    const p = await browser.newPage(options);
+    await openGame(p);
     await p.waitForFunction(() => cabinBake.state !== 'loading' && mirBake.state !== 'loading' && carModel.imgDone);
     await p.evaluate(() => doAct('play'));
     return p;
@@ -95,14 +98,28 @@ const check = (name, ok, info) => { results.push({ name, ok, info }); console.lo
     };
     const r={};
     reset(0); run(60,30,7);
-    const raf=window.requestAnimationFrame;
+    const raf=window.requestAnimationFrame, draw=render, mirrors=opt.mirrors;
     window.requestAnimationFrame=()=>0;
     try{
+      let drawn=0;
+      render=dt=>{ drawn++; return draw(dt); };
+      opt.mirrors=false;
+      camSm=null;
+      updateCamera(1/60);
+      renderDirty=false;
+      yardIdle=false;
       perfLastTs=performance.now();
       frame(perfLastTs+60);
       r.alpha=ctx.getImageData(canvas.width>>1,canvas.height>>1,1,1).data[3];
       r.resized=qLevel;
-    }finally{window.requestAnimationFrame=raf;perfLastTs=0}
+      r.redrawPending=renderDirty;
+      frame(perfLastTs+1000/60);
+      r.drawn=drawn;
+      r.parked=car.sel==='P' && !game.moved;
+    }finally{
+      render=draw; opt.mirrors=mirrors;
+      window.requestAnimationFrame=raf; perfLastTs=0;
+    }
     reset(0); run(60,30,8); qSceneChange(); r.interrupted=qLevel;
     reset(0); r.fast=run(16, 5, 40);
     reset(0); run(100, 92, 1); r.single=run(16, 4, 20);
@@ -118,6 +135,20 @@ const check = (name, ok, info) => { results.push({ name, ok, info }); console.lo
     carModel.state=state; carModel.imgDone=ready;
     reset(0); setGfx('max'); r.max=run(60, 30, 60);
     reset(0); r.weak=run(60, 30, 14); r.noGain=run(60, 30, 80);
+    r.resolution=[45,36.1].map(initial=>{
+      reset(0);
+      frameGap=16;
+      const steps=[qLevel];
+      for(let ms=0;ms<15000;){
+        const reduced=DPR<=.8, gap=reduced ? 1000/60 : initial;
+        frameGap+=(gap-frameGap)*.1;
+        frameCost=reduced ? 7 : 14;
+        qTick(gap/1000);
+        if(qLevel!==steps.at(-1)) steps.push(qLevel);
+        ms+=gap;
+      }
+      return {initial,steps,dpr:DPR};
+    });
     window.GPU_SOFT_FORCE=true;
     reset(4); r.capSoft=run(33.3, 5, 14);
     reset(4); r.busySoft=run(32, 19, 14); r.limited=run(33.3, 19, 52);
@@ -130,9 +161,33 @@ const check = (name, ok, info) => { results.push({ name, ok, info }); console.lo
   early.saved = await p.evaluate(() => opt.gfx==='max' && qLevel===0);
   check('авто: ранняя проба только после ряда тяжёлых кадров и возврат без выигрыша (@app-perf-drive-start)',
     ['fast','single','cap','interrupted','short','paused','hidden','loading','max','noGain'].every(k => early[k]===0)
-      && early.alpha===255 && early.resized===4 && early.capSoft===4 && early.busySoft===6 && early.limited===4
+      && early.alpha===255 && early.resized===4 && !early.redrawPending && early.capSoft===4 && early.busySoft===6 && early.limited===4
+      && early.parked && early.drawn===1
       && early.fallback===4 && early.saved && early.weak===4 && early.soft===6 && early.recovered<early.soft, JSON.stringify(early));
+  check('авто: после ранней пробы помогает снижение разрешения (@app-perf-drive-resolution)',
+    early.resolution.every(r=>r.steps[1]===4 && r.steps.at(-1)===6 && r.dpr===.8), JSON.stringify(early.resolution));
   await p.close();
+  const landscape={width:667,height:390};
+  const phone=await fresh({viewport:landscape,isMobile:true,hasTouch:true});
+  await phone.setViewportSize({width:390,height:667});
+  await phone.waitForFunction(()=>W<H);
+  await phone.setViewportSize(landscape);
+  await phone.waitForFunction(()=>W>H && yardIdle);
+  const rotation=await phone.evaluate(async()=>{
+    const raf=window.requestAnimationFrame;
+    window.requestAnimationFrame=()=>0;
+    await new Promise(resolve=>raf(resolve));
+    for(let i=0;i<30 && (!yardIdle || pauseRenderT);i++) frame(perfLastTs+1000/60);
+    const alpha=()=>ctx.getImageData(canvas.width>>1,canvas.height>>1,1,1).data[3];
+    const before=alpha(), idle=yardIdle && pauseRenderT===0;
+    window.dispatchEvent(new Event('orientationchange'));
+    await new Promise(resolve=>setTimeout(resolve,300));
+    frame(perfLastTs+1000/60);
+    return {before,after:alpha(),idle,gear:car.sel,level:levelNumber(game.li)};
+  });
+  check('после поворота на стоянке первый кадр виден (@render-perf-rotate)',
+    rotation.idle && rotation.gear==='P' && rotation.level===1 && rotation.before===255 && rotation.after===255, JSON.stringify(rotation));
+  await phone.close();
   const audio=[];
   for (const keyboard of [false,true]) {
     const p=await fresh();
@@ -149,7 +204,7 @@ const check = (name, ok, info) => { results.push({ name, ok, info }); console.lo
 }
 {
   const p = await browser.newPage();
-  await p.goto(url);
+  await openGame(p);
   const runs = await p.evaluate(() => {
     setVP(0,0,W,H);
     setCam({x:0,y:0,z:0},{x:0,y:0,z:1});
@@ -178,7 +233,7 @@ const check = (name, ok, info) => { results.push({ name, ok, info }); console.lo
 }
 {
   const p = await browser.newPage();
-  await p.goto(url);
+  await openGame(p);
   const paths = await p.evaluate(fault => {
     const point = (x,y,d=1) => ({x:x*d,y:-y*d,d});
     const box = (x,d=1,z=1) => [point(-x,-10,d),point(20,-10,z),point(20,10,z),point(-x,10,d)];
@@ -299,7 +354,7 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
     if (force) await ctx.addInitScript(() => { window.GPU_SOFT_FORCE = true; });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => { if (!/ServiceWorker/.test(String(e))) errors.push(String(e).split('\n')[0]); });
-    await p.goto(url + (url.includes('?') ? '&' : '?') + 'nocache=' + Date.now());
+    await openGame(p, url + (url.includes('?') ? '&' : '?') + 'nocache=' + Date.now());
     await p.waitForFunction(() => typeof LEVELS !== 'undefined' && LEVELS.length > 0, null, { timeout: 30000 });
     const boot = await p.evaluate(() => { for (const k of ['trainer_seen', 'trainer_drive', 'trainer_hint', 'pz_offer']) localStorage.setItem(k, '1');
       localStorage.removeItem('pz_gpu_note'); return { q: qLevel, soft: gpuSoft(), desc: SETTINGS.find((s) => s.id === 'gfx').desc() }; });
@@ -355,6 +410,8 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
     wake('передача',()=>car.sel='R');
     wake('руль',()=>car.steer=.2);
     wake('метки',()=>opt.marks=!opt.marks);
+    qApply(1);
+    wake('качество при прежнем разрешении',()=>qApply(2));
     wake('свет',()=>car.blink='L');
     const active=()=>Array.from({length:240},draw).every(Boolean);
     const lights=active();
@@ -427,7 +484,7 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
   await ctx.addInitScript(() => { try { localStorage.setItem('pz_debug', 'an'); } catch (e) {} });
   const p = await ctx.newPage(), got = [];
   p.on('console', (m) => { const t = m.text(); if (t.startsWith('[an] perf')) got.push(m.args().length > 1 ? m.args()[1] : null); });
-  await p.goto(url + (url.includes('?') ? '&' : '?') + 'nocache=' + Date.now());
+  await openGame(p, url + (url.includes('?') ? '&' : '?') + 'nocache=' + Date.now());
   await p.waitForFunction(() => typeof LEVELS !== 'undefined' && LEVELS.length > 0, null, { timeout: 30000 });
   await p.evaluate((fault) => { for (const k of ['trainer_seen', 'trainer_drive', 'trainer_hint', 'pz_offer']) localStorage.setItem(k, '1');
     if (fault === 'perfev') { const t = track; track = function (n, pr) { if (n === 'perf' && pr) { delete pr.gpu; delete pr.sim; } return t(n, pr); }; }

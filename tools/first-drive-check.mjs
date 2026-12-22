@@ -143,7 +143,7 @@ await check('инструктор ждёт поворота и выравнив�
   assert.equal((await advance(3)).angle,b.angle);
 });
 
-async function driveToFinish(width){
+async function parkWithGuide(width){
   const {p,advance,hold}=await lesson(width);
   await advance(10);
   await hold('left',1.8);
@@ -161,6 +161,11 @@ async function driveToFinish(width){
   const stopped=await advance(1);
   assert.ok(stopped.parked && stopped.goal && !stopped.done && !stopped.brake && stopped.hits===0,JSON.stringify(stopped));
   assert.equal(await p.evaluate(()=>progPassed(level.def.name)),false);
+  return {p,advance};
+}
+
+async function driveToFinish(width){
+  const {p}=await parkWithGuide(width);
   if(width<1000) await p.locator('#coach .cfin').tap();
   else await p.keyboard.press('y');
   assert.deepEqual(await p.evaluate(()=>[game.done,progOf(level.def.name)?.n,nextLevel(game.li)+1]),[true,1,10]);
@@ -1310,6 +1315,15 @@ await check('остановка из паузы не заменяет тормо
     assert.ok(await p.evaluate(()=>{advance(.8);return game.parked && !game.done}));
     await p.context().close();
   }
+});
+
+await check('отпускание газа после парковки с инструктором (@app-finish-release)',async()=>{
+  const {p,advance}=await parkWithGuide(667);
+  assert.equal(await p.evaluate(()=>driveGuide),'held');
+  await p.locator('[data-hold="fwd"]').tap();
+  const pedal=await p.evaluate(()=>({pressed:input.fwd,active:!!document.querySelector('[data-hold="fwd"].act')}));
+  const {hits,parked,v}=await advance(1);
+  assert.deepEqual({...pedal,hits,parked,moving:v>0},{pressed:false,active:false,hits:0,parked:false,moving:true});
 });
 
 await check('выезд из зоны с инструктором и пауза в дуге (@app-finish-resume)',async()=>{
