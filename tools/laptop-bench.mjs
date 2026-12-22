@@ -12,6 +12,10 @@
      PW_DIR=/tmp/pw OLD=HEAD node tools/laptop-bench.mjs         # каждая сцена: сначала коммит, потом рабочая копия
      SCENES=menu,L30c,L7f — menu — витрина главного меню, L<номер><c|f> — уровень, камера за машиной или салон
      SETTLE=8000 — мс на выход регулятора; FORCE_Q=4 — зафиксировать уровень; TRACE=0 — без трассы потоков
+     DRIVE=1 MOBILE=1 SCENES=L9c GPU=0 CPU=6 SOFT=1 BASE=/tmp/base.html PAIRS=5 — парный замер после D
+     START_Q=auto,0,4,6 — сравнить стартовые ступени; FORCE_Q=4 — постоянное качество; PROFILE=1 — таймеры JS
+     PHASE=start|idle|arc|brake — движение от D, ожидание в P, дуга с левым рулём, торможение после D
+     PHASE=idle WAIT=shift|turn|center — ждать на № 9 перед R, поворотом или выравниванием
      W=1366 H=768 DPR=1 — другой экран; BIN — другой Chromium
    Браузеры владельца не запускать — только Chrome с временным профилем. Вывод — строка JSON на сцену и сборку. */
 import { createRequire } from 'node:module';
@@ -37,6 +41,11 @@ const MEASURE_MS = 4000, TRACE_MS = 2500;
 let chromium;
 try { ({ chromium } = createRequire(path.join(PW_DIR, 'package.json'))('playwright-core')); }
 catch (e) { console.error(`playwright-core не найден в ${PW_DIR}: mkdir -p ${PW_DIR} && (cd ${PW_DIR} && npm i playwright-core@1.55)`); process.exit(2); }
+if (process.env.DRIVE === '1') {
+  const { driveBench } = await import('./drive-bench.mjs');
+  await driveBench({ chromium, root: ROOT, sceneOf });
+  process.exit(0);
+}
 if (!fs.existsSync(BIN)) { console.error('браузер не найден: ' + BIN); process.exit(2); }
 
 function sceneOf(s) {
@@ -47,7 +56,8 @@ function sceneOf(s) {
 }
 
 async function open(browser, file, sc) {
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR });
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, serviceWorkers:'block' });
+  await ctx.route(/^https?:/, route => route.abort());
   const page = await ctx.newPage();
   page.on('pageerror', e => { if (!/ServiceWorker/.test(e.message)) console.error('PAGEERR', e.message); });
   const cdp = await ctx.newCDPSession(page);
@@ -82,9 +92,9 @@ async function frames(page) {
     (function f() { const t = performance.now(); d.push(t - last); last = t;
       if (t - t0 < ms) { requestAnimationFrame(f); return; }
       d.shift(); const s = d.slice().sort((a, b) => a - b), n = T.n || 1, r1 = x => +x.toFixed(1), r2 = x => +x.toFixed(2);
-      res({ fps: r1(d.length / ((last - t0) / 1000)), p50: r1(s[Math.floor(s.length * 0.5)]), p95: r1(s[Math.floor(s.length * 0.95)]),
+      res({ fps: r1(d.length / ((last - t0) / 1000)), drawnFps:r1(T.n*1000/(last-t0)), p50: r1(s[Math.floor(s.length * 0.5)]), p95: r1(s[Math.floor(s.length * 0.95)]),
         max: r1(s[s.length - 1]), q: qLevel, dpr: r2(DPR), px: canvas.width + 'x' + canvas.height,
-        sim: r2(T.sim / n), render: r2(T.rend / n), hud: r2(T.hud / n) }); })();
+        sim: r2(T.sim / d.length), render: r2(T.rend / n), hud: r2(T.hud / d.length) }); })();
   }), MEASURE_MS);
 }
 

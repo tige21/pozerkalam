@@ -15,9 +15,11 @@
      а загрузку уровня просадкой не считает (#342, #254).
 
      PW_DIR=/tmp/pw node tools/perf-check.mjs
-     FAULT=mirrate|mirhidden|mirstatic|backdrop|cubecache|gpunote|perfev|pauserender|ratchet|nogain|scenecool PW_DIR=/tmp/pw node tools/perf-check.mjs   # каждая — красная
+     FAULT=pathscale|mirrate|mirhidden|mirstatic|backdrop|cubecache|gpunote|perfev|pauserender|ratchet|nogain|scenecool PW_DIR=/tmp/pw node tools/perf-check.mjs   # каждая — красная
 
    Код 1 — хоть одна проверка не прошла. */
+import assert from 'node:assert/strict';
+import { summarizeDrive } from './drive-bench.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +54,162 @@ await page.evaluate((fault) => {
 
 const results = [];
 const check = (name, ok, info) => { results.push({ name, ok, info }); console.log((ok ? '  ok   ' : '  FAIL ') + name + (info ? ' — ' + info : '')); };
+{
+  const expected = { mobile: true, lv: 9, fp: false };
+  const sample = { ...expected, hidden: false, loaded: true, errors: [], frames: [
+    { t: 20, drawn: true, moved: true }, { t: 170, drawn: true, moved: true },
+    { t: 190, drawn: false, moved: true }, { t: 210, drawn: true, moved: false }
+  ] };
+  const r = summarizeDrive(expected, sample);
+  const failures = [];
+  for (const change of [{ mobile: false }, { lv: 7 }, { fp: true }, { hidden: true }, { loaded: false },
+    { errors: ['pageerror'] }, { frames: sample.frames.map(f => ({ ...f, moved: false })) }]) {
+    try { assert.throws(() => summarizeDrive(expected, { ...sample, ...change })); }
+    catch { failures.push(change); }
+  }
+  check('замер поездки: вся задержка, только верная сцена и кадры движения (@render-perf-drive-sample)',
+    !failures.length && r.max === 150 && r.over100 === 1 && r.raf === 4 && r.drawn === 3 && r.moving === 2,
+    JSON.stringify({ failures, r }));
+}
+{
+  const fresh = async () => {
+    const p = await browser.newPage();
+    if (url.startsWith('file:')) await p.route(/^https?:/, route => route.abort());
+    await p.goto(url);
+    await p.waitForFunction(() => cabinBake.state !== 'loading' && mirBake.state !== 'loading' && carModel.imgDone);
+    await p.evaluate(() => doAct('play'));
+    return p;
+  };
+  const p = await fresh();
+  const early = await p.evaluate(() => {
+    const run = (gap, js, n) => {
+      for (let i=0; i<n; i++) {
+        frameGap=gap; frameCost=js; simCost=0.2;
+        qTick(gap/1000);
+      }
+      return qLevel;
+    };
+    const reset = q => {
+      qApply(q); qBest=q; qSceneChange();
+      opt.gfx='auto'; paused=false;
+    };
+    const r={};
+    reset(0); run(60,30,7);
+    const raf=window.requestAnimationFrame;
+    window.requestAnimationFrame=()=>0;
+    try{
+      perfLastTs=performance.now();
+      frame(perfLastTs+60);
+      r.alpha=ctx.getImageData(canvas.width>>1,canvas.height>>1,1,1).data[3];
+      r.resized=qLevel;
+    }finally{window.requestAnimationFrame=raf;perfLastTs=0}
+    reset(0); run(60,30,8); qSceneChange(); r.interrupted=qLevel;
+    reset(0); r.fast=run(16, 5, 40);
+    reset(0); run(100, 92, 1); r.single=run(16, 4, 20);
+    reset(0); r.cap=run(33.3, 5, 36);
+    reset(0); r.short=run(60, 30, 7);
+    reset(0); paused=true; r.paused=run(60, 30, 14);
+    reset(0); Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    r.hidden=run(60, 30, 14); delete document.hidden;
+    reset(0); const ready=carModel.imgDone; carModel.imgDone=false;
+    r.loading=run(60, 30, 14);
+    const state=carModel.state;
+    reset(0); carModel.state='failed'; r.fallback=run(60, 30, 14);
+    carModel.state=state; carModel.imgDone=ready;
+    reset(0); setGfx('max'); r.max=run(60, 30, 60);
+    reset(0); r.weak=run(60, 30, 14); r.noGain=run(60, 30, 80);
+    window.GPU_SOFT_FORCE=true;
+    reset(4); r.capSoft=run(33.3, 5, 14);
+    reset(4); r.busySoft=run(32, 19, 14); r.limited=run(33.3, 19, 52);
+    window.GPU_SOFT_FORCE=false;
+    reset(4); r.soft=run(45, 22, 16); r.recovered=run(15, 5, 1800);
+    return r;
+  });
+  await p.addInitScript(() => { localStorage.setItem('trainer_gfx','max'); window.GPU_SOFT_FORCE=true; });
+  await p.reload();
+  early.saved = await p.evaluate(() => opt.gfx==='max' && qLevel===0);
+  check('авто: ранняя проба только после ряда тяжёлых кадров и возврат без выигрыша (@app-perf-drive-start)',
+    ['fast','single','cap','interrupted','short','paused','hidden','loading','max','noGain'].every(k => early[k]===0)
+      && early.alpha===255 && early.resized===4 && early.capSoft===4 && early.busySoft===6 && early.limited===4
+      && early.fallback===4 && early.saved && early.weak===4 && early.soft===6 && early.recovered<early.soft, JSON.stringify(early));
+  await p.close();
+  const audio=[];
+  for (const keyboard of [false,true]) {
+    const p=await fresh();
+    await p.keyboard.press('Enter');
+    const before=await p.evaluate(() => !opt.sound && !AC && !SND && car.sel==='D');
+    if (keyboard) await p.keyboard.press('m');
+    else await p.evaluate(() => setApply('sound','1'));
+    const after=await p.evaluate(() => !!(opt.sound && SND && AC));
+    audio.push({keyboard,before,after});
+    await p.close();
+  }
+  check('первая передача без звука не строит звуковой граф, включение работает сразу (@app-perf-drive-audio)',
+    audio.every(r => r.before && r.after), JSON.stringify(audio));
+}
+{
+  const p = await browser.newPage();
+  await p.goto(url);
+  const runs = await p.evaluate(() => {
+    setVP(0,0,W,H);
+    setCam({x:0,y:0,z:0},{x:0,y:0,z:1});
+    edgeOn=true; cabinLit=true;
+    const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>({x,y,z:3}));
+    const n={x:0,y:0,z:-1}, n2={x:0,y:1,z:0};
+    let shades=0, edges=0, strokes=0;
+    const shade=shadeCol, stroke=strokeEdges;
+    strokeEdges=f=>{ strokes++; stroke(f); };
+    shadeCol=(col,...args)=>{ shades++; if(col===EDGE_COL) edges++; return shade(col,...args); };
+    return [0,4,6,8].map(q=>{
+      qLevel=q; emNext=15; shades=edges=strokes=0;
+      pushFace(points,n,[154,141,108],0,{mat:'leather',n1:n,n2});
+      const f=faces.at(-1), flat=f.col2?f.colMid:f.col;
+      ctx.fillStyle=flat;
+      const expected=ctx.fillStyle;
+      ctx.fillStyle='#ff0000';
+      flushFaces();
+      return {q,shades,edges,strokes,flat,filled:ctx.fillStyle===expected,grad:!!f.col2,grain:!!f.grain};
+    });
+  });
+  await p.close();
+  check('плоская грань сохраняет средний цвет, выключенные рёбра не рисуются (@render-perf-face-work)',
+    runs[0].strokes===1 && runs[0].grad && runs[0].grain && runs.slice(1).every(r=>!r.strokes && r.filled && r.flat===runs[0].flat),
+    JSON.stringify(runs));
+}
+{
+  const p = await browser.newPage();
+  await p.goto(url);
+  const paths = await p.evaluate(fault => {
+    const point = (x,y,d=1) => ({x:x*d,y:-y*d,d});
+    const box = (x,d=1,z=1) => [point(-x,-10,d),point(20,-10,z),point(20,10,z),point(-x,10,d)];
+    const square = box(0), thin = box(-19.5), near = box(20,NEAR/2,NEAR*1.5);
+    const saved=ctx, drawn=[], failures=[];
+    let began=0, roots=0;
+    ctx={beginPath:()=>began++,moveTo:(x,y)=>drawn.push([x,y]),lineTo:(x,y)=>drawn.push([x,y]),closePath(){}};
+    setVP(-100,-100,200,200); cam.scale=1;
+    const sqrt=Math.sqrt;
+    Math.sqrt=x=>{ roots++; return sqrt(x); };
+    for (const scale of [0.5,0.8,1,1.25,2]) for (const append of [false,true]) {
+      pxScale=fault==='pathscale'?1:scale;
+      for (const [poly,x,k] of [[square,0,1],[square.slice().reverse(),0,1],[thin,19.5,10/20.5/1.5],[near,10,1]]) {
+        drawn.length=began=0;
+        const shift=0.9*k/scale/Math.SQRT2;
+        const match = (a,b) => Math.abs(a-b)<1e-8;
+        if (!pathCam(poly,append) || began!==+(!append) || drawn.length!==4 ||
+          !drawn.every(([u,v],i) => match(u,i===0||i===3?x-shift:20+shift) && match(Math.abs(v),10+shift)))
+          failures.push({scale,append,x,k,drawn:[...drawn]});
+      }
+    }
+    drawn.length=0;
+    const zero=pathCam([square[0],...square]) && drawn.length===5 && drawn.flat().every(Number.isFinite);
+    const empty=!pathCam([square[0],square[0],square[0]]);
+    Math.sqrt=sqrt; ctx=saved;
+    return { roots, zero, empty, faults:failures.length, first:failures[0] };
+  }, FAULT);
+  await p.close();
+  check('плотность экрана, тонкие, обрезанные и вырожденные грани (@render-perf-face-path)',
+    paths.zero && paths.empty && !paths.faults, JSON.stringify(paths));
+}
 /* проходы зеркал за ms реальных кадров */
 const passes = (ms) => page.evaluate((ms) => new Promise((res) => {
   const P = window.__mp; P.center = P.left = P.right = P.frames = 0; const t0 = performance.now();
@@ -78,7 +236,7 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
 
 /* 2. Салон с выключенными зеркалами — без проходов */
 {
-  await page.evaluate(() => { loadLevel(0); hideOv(); if (opt.camMode !== CAM_FP) pressKey('KeyV'); opt.mirrors = false; });
+  await page.evaluate(() => { loadLevel(0); hideOv(); if (opt.camMode !== CAM_FP) pressKey('KeyV'); opt.mirrors = false; selectGear('D'); });
   await page.waitForTimeout(300);
   const r = await passes(1000);
   await page.evaluate(() => { opt.mirrors = true; opt.camMode = CAM_CHASE; });
@@ -88,8 +246,8 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
 /* 3. Стоящая сцена */
 {
   await page.evaluate(() => { loadLevel(6); hideOv(); opt.camMode = CAM_CHASE; opt.mirrors = true; qApply(0); qCoolT = 1e9; });
-  await page.waitForTimeout(700);
-  const still = await passes(1000);
+  await page.waitForTimeout(1500);
+  const still = await passes(3000);
   await page.evaluate(() => { setBody(car.ru + 0.4, car.rv + 0.4, car.th); });
   const moved = await passes(400);
   await page.evaluate((li) => { loadLevel(li); hideOv(); }, CITY);
@@ -157,6 +315,66 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
   check('программный рендер: старт с q4, подсказка про аппаратное ускорение один раз; с видеокартой — нет (@app-perf-gpu-note)', ok, JSON.stringify({ soft, hard }));
 }
 
+{
+  const result = await page.evaluate(() => {
+    loadLevel(8); hideOv();
+    const mirrors=opt.mirrors;
+    opt.mirrors=false;
+    const draw=()=>renderDue(1/60);
+    const settle=()=>{ for(let i=0;i<180;i++) draw(); };
+    settle();
+    const still=Array.from({length:600},draw).filter(Boolean).length;
+    const failures=[];
+    const wake=(name,change)=>{
+      settle();
+      if(draw()) draw();
+      change();
+      if(!draw()) failures.push(name);
+    };
+    for(const ev of ['pointerdown','pointermove','pointerup','pointercancel','wheel','keydown','keyup','resize','load'])
+      wake(ev,()=>window.dispatchEvent(ev.startsWith('key') ? new KeyboardEvent(ev,{code:'Unidentified'}) : new Event(ev)));
+    qStartGaps=null;
+    const {state,imgDone}=carModel;
+    carModel.state='failed'; carModel.imgDone=false;
+    settle();
+    if(Array.from({length:60},draw).filter(Boolean).length>5) failures.push('запасной кузов');
+    Object.assign(carModel,{state,imgDone});
+    opt.camMode=CAM_CHASE;
+    updateCamera(1/60);
+    wake('камера',()=>opt.camYaw+=.4);
+    for(let i=0;i<24;i++){
+      updateCamera(1/60);
+      if(!draw()){ failures.push('камера в P'); break; }
+    }
+    for(let i=0;i<24;i++){
+      car.steer+=.01;
+      if(!draw()){ failures.push('руль в P'); break; }
+    }
+    camSm=null;
+    updateCamera(1/60);
+    wake('передача',()=>car.sel='R');
+    wake('руль',()=>car.steer=.2);
+    wake('метки',()=>opt.marks=!opt.marks);
+    wake('свет',()=>car.blink='L');
+    const active=()=>Array.from({length:240},draw).every(Boolean);
+    const lights=active();
+    car.blink=null; car.vel=.01;
+    const moving=active();
+    car.vel=0;
+    opt.mirrors=true;
+    for(const k of MIR_KINDS) delete mirBuf[k];
+    const dirtyMirrors=active();
+    opt.mirrors=false;
+    startDemo(); const showing=!!demo && active(); stopDemo();
+    loadLevel(29); hideOv(); const city=!!level.city && active();
+    opt.mirrors=mirrors;
+    return {still,failures,lights,moving,dirtyMirrors,showing,city};
+  });
+  const {still,failures,...active}=result;
+  check('покой двора и пробуждение в ближайшем кадре (@render-perf-yard)',
+    still>40 && still<=50 && !failures.length && Object.values(active).every(Boolean),JSON.stringify(result));
+}
+
 /* 8. Пауза: сцена под оверлеем перерисовывается ≤ 5 раз в секунду, ввод перерисовывает её сразу */
 {
   const r = await page.evaluate((fault) => new Promise((res) => {
@@ -199,7 +417,7 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
     r.dropTo === 2 && r.recovered === 1 && r.bestAfter === 1 && r.probing === 0 && r.afterFail === 1 && r.hold === 40, JSON.stringify(r));
   check('регулятор: потолок 30 кадров без нагрузки не мылит картинку — спуск без выигрыша возвращается к q0 (@app-perf-quality-nogain)',
     r.cap30 === 0 && r.noGain > 30, JSON.stringify({ cap30: r.cap30, noGain: r.noGain }));
-  check('регулятор: две секунды после загрузки уровня просадки не считаются (@app-perf-quality-scene)', r.afterLoad === 0, JSON.stringify({ afterLoad: r.afterLoad }));
+  check('регулятор: после загрузки длинные интервалы без тяжёлой отрисовки не снижают качество (@app-perf-quality-scene)', r.afterLoad === 0, JSON.stringify({ afterLoad: r.afterLoad }));
 }
 
 /* 7. Событие perf: одно за сессию после 20 с езды, с рендерером и временем симуляции — без них по аналитике
@@ -217,10 +435,10 @@ const CITY = await page.evaluate(() => LEVELS.findIndex((l) => l.traffic === 'ci
   await p.waitForTimeout(26000);
   const props = got.length && got[0] ? await got[0].jsonValue() : null;
   await ctx.close();
-  const need = ['q', 'qb', 'fps', 'p50', 'p95', 'js', 'sim', 'vw', 'vh', 'gpu', 'soft', 'li'];
+  const need = ['q', 'qb', 'js', 'sim', 'vw', 'vh', 'gpu', 'soft', 'li', 'sample_v', 'samples', 'insufficient'];
   const miss = props ? need.filter((k) => !(k in props)) : need;
   check('событие perf одно за сессию после 20 с езды, с рендерером, p95 и временем симуляции (@an-perf-sample)',
-    got.length === 1 && miss.length === 0, JSON.stringify({ n: got.length, miss, props }));
+    got.length === 1 && miss.length === 0 && props.sample_v===2 && props.samples<200 && (props.insufficient ? !('fps' in props) : props.fps>0 && props.p95>=props.p50), JSON.stringify({ n: got.length, miss, props }));
 }
 
 if (errors.length) check('страница без исключений', false, errors.slice(0, 3).join(' | '));

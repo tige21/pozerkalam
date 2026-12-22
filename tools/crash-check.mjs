@@ -49,7 +49,7 @@ await page.evaluate(() => { for (const k of ['trainer_seen', 'trainer_hint', 'tr
   localStorage.setItem('trainer_runs', '9'); localStorage.setItem('trainer_touch', '0'); });
 await page.goto(url + 'r');
 await page.waitForTimeout(400);
-await page.evaluate(() => { doAct('start'); loadLevel(0); });
+await page.evaluate(() => { doAct('start'); loadLevel(0); selectGear('D'); });
 await page.waitForTimeout(300);
 
 /* 1. исключение в HUD: мир идёт, консоль — одна запись, тост на карточке */
@@ -155,7 +155,7 @@ check('doAct без действия не бросает (@app-doact-empty)', em
 const recovery=await page.evaluate(()=>{
   const name=LEVELS[6].name;
   for(const l7 of [0,-1,'1',.5,true,{},1e30]){
-    localStorage.setItem(PROG_KEY,JSON.stringify({__novice_returns_v1:{l7}}));
+    localStorage.setItem(PROG_KEY,JSON.stringify({__novice_returns_v1:{l7,l9:l7}}));
     if(progPassed(name) || progAll().__novice_returns_v1) return 'некорректный счётчик';
   }
   for(const [count,len] of [[200,1],[190,370]]){
@@ -167,6 +167,50 @@ const recovery=await page.evaluate(()=>{
   return 'ok';
 });
 check('защита от ложных зачётов и переполнения (@app-novice-storage)',recovery==='ok',recovery);
+
+{
+  const p = await browser.newPage({ viewport: { width:1280, height:720 } });
+  const faults = [];
+  p.on('pageerror', e => faults.push(e.stack?.split('\n').slice(0,2).join(' ') || e.message));
+  p.on('console', m => { if (m.type()==='error' && m.text().includes('[crash]')) faults.push(m.text()); });
+  await p.route(/^https?:/, r => r.abort());
+  p.setDefaultTimeout(3000);
+  for (const [li,mode,retry] of [[1,'manual'],[1,'guided'],[1,'guided',true],[6,'manual']]) for (const play of [false,true]) {
+    const at = faults.length;
+    await p.goto(url);
+    await p.evaluate(({li,mode})=>{
+      openLevel(li,'pick');
+      if(mode==='guided'){ doAct('pause'); doAct('guide'); }
+    },{li,mode});
+    if(retry) await p.keyboard.press('r');
+    const setup = await p.evaluate(()=>({mode:game.lesson.mode, line:level.marks.stop?.pts[0].u, number:levelNumber(game.li)}));
+    await p.keyboard.press('k');
+    const editing = await p.locator('#edpal [data-act="play"]').isVisible();
+    if(play && editing){
+      await p.locator('#edpal [data-act="play"]').click();
+      const afterPlay = faults.length;
+      await p.keyboard.press('Enter');
+      const started = await p.evaluate(()=>car.sel==='D' && !$('edpal').contains(document.activeElement));
+      check('старт на черновике после № '+setup.number+' (@app-crash-draft-enter)',
+        started && faults.length===afterPlay, JSON.stringify({started,errors:faults.slice(afterPlay)}));
+    }else await p.keyboard.press('k');
+    const exit = await p.evaluate(play=>!editor && !driveGuide && (play
+      ? !paused && level.def.custom && level.def.slot===-1
+      : paused && menu.scr==='levels' && menu.tab==='own'),play);
+    const levels = [];
+    if(exit) for(const i of [6,1]){
+      await p.evaluate(i=>openLevel(i,'pick'),i);
+      await p.keyboard.press('Enter');
+      levels.push(await p.evaluate(i=>game.li===i && !paused && car.sel==='D' &&
+        (i!==1 || level.marks.stop.pts[0].u===4.7 && level.marks.ghost.u===4.9),i));
+    }
+    check('выход из редактора после № '+setup.number+' · '+mode+(retry?' после R':'')+' · '+(play?'пробовать':'K')+' (@app-crash-bay-editor)',
+      setup.mode===mode && (li!==1 || setup.line===(mode==='guided'?5.13:4.7)) &&
+      editing && exit && levels.every(Boolean) && faults.length===at,
+      JSON.stringify({setup,editing,exit,levels,errors:faults.slice(at)}));
+  }
+  await p.close();
+}
 
 await browser.close();
 const failed = results.filter(r => !r.ok);
