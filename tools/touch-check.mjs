@@ -302,6 +302,139 @@ check('телефон в портрете: название, что это и п
   port.length === 0, port.join(' | '));
 check('выход в браузер доступен на пяти портретных размерах (@app-portrait-browser-help)', browserHelpBad.length === 0, browserHelpBad.join(' | '));
 
+const premiumFailures = { price: [], exit: [], promo: [] };
+const premiumPage = 'https://trainer.test/play/';
+const premiumSource = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+async function phonePremium(engine, name, width, height) {
+  const p = await engine.newPage({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+  const label = name + ' ' + width + '×' + height;
+  const report = (group, misses) => {
+    if (misses.length) premiumFailures[group].push(label + ': ' + misses.join(', '));
+  };
+  p.on('pageerror', e => errors.push(label + ': ' + e.message));
+  await p.route('**/*', route => route.request().url() === premiumPage
+    ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: premiumSource }) : route.abort());
+  await p.addInitScript(() => {
+    window.AUTH_PROVIDERS = ['vk', 'yandex'];
+    window.PREMIUM_WEB = true;
+    localStorage.setItem('pz_nudge', '1');
+  });
+  await p.goto(premiumPage);
+  report('price', await p.evaluate(() => {
+    const misses = [];
+    function fits(el, minHeight = 1) {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height >= minHeight && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1
+        && r.bottom <= innerHeight + 1 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+        && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }
+    window.fitsTouch = fits;
+    function price(selector, title) {
+      const button = ovCard.querySelector(selector);
+      button?.scrollIntoView({ block: 'center' });
+      const row = button?.closest('.nextgo') || button;
+      const text = row && [row, ...row.querySelectorAll('*')].reverse()
+        .find(e => /149\s*₽/.test(e.innerText));
+      if (!fits(button, 24) || !fits(text)) misses.push(title);
+    }
+    for (const i of [10, 32]) {
+      menuGo('levels', levelTab(i));
+      price('[data-lvl="' + i + '"]', '№ ' + (i + 1));
+    }
+    menuGo('levels', 'city');
+    price('[data-act="practice:22"]', 'практика № 23');
+    menuGo('exam');
+    price('[data-act="exam-start"]', 'экзамен');
+    for (const i of FREE_ORDER.slice(0, -1)) progAdd(LEVELS[i].name, 20, 0);
+    openLevel(FREE_ORDER.at(-1), 'pick');
+    win();
+    for (const act of ['free-list', 'premium-info']) {
+      const button = ovCard.querySelector('[data-act="' + act + '"]');
+      if (!fits(button, 24) || button.disabled) misses.push('без прокрутки ' + act + ' y=' + Math.round(button?.getBoundingClientRect().bottom || 0));
+    }
+    price('[data-act="premium-info"],[data-act="next"]', 'итоги');
+    menuGo('main');
+    price('[data-act="play"]', 'меню');
+    return misses;
+  }));
+  await p.evaluate(() => { menuGo('levels', levelTab(10)); });
+  await p.locator('[data-lvl="10"]').tap();
+  report('exit', await p.evaluate(() => {
+    const misses = [];
+    for (const act of ['auth:vk', 'auth:yandex', 'pay-close', 'pay-free', 'promo-open']) {
+      const button = ovCard.querySelector('[data-act="' + act + '"]');
+      if (!fitsTouch(button, 24) || button.disabled) misses.push(act);
+      else if (act === 'pay-close' && button.offsetWidth > 2 * button.offsetHeight) misses.push('крестик занял отдельный ряд');
+    }
+    const link = ovCard.querySelector('a[href^="mailto:"]');
+    const policy = ovCard.querySelector('.legal a');
+    if (!link || !policy || getComputedStyle(link).color !== getComputedStyle(policy).color) misses.push('цвет поддержки');
+    if (!fitsTouch(link, 24)) misses.push('касание поддержки');
+    return misses;
+  }));
+  await p.locator('[data-act="promo-open"]').tap();
+  const field = p.locator('#promoInput');
+  await field.waitFor({ state: 'attached' });
+  await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+  const focus = await field.evaluate(el => ({ active: el === document.activeElement, visible: fitsTouch(el), y: Math.round(el.getBoundingClientRect().top) }));
+  if (!focus.active || !focus.visible) report('promo', ['поле ' + JSON.stringify(focus)]);
+  await field.fill('TEST');
+  await p.setViewportSize({ width, height: 210 });
+  report('promo', await p.evaluate(() => {
+    const misses = [];
+    for (const selector of ['#promoInput', '[data-act="promo-go"]']) {
+      const el = ovCard.querySelector(selector);
+      el?.scrollIntoView({ block: 'nearest' });
+      if (!fitsTouch(el) || el.disabled) misses.push(selector);
+    }
+    if (ovCard.querySelector('#promoInput')?.value !== 'TEST') misses.push('введённый код');
+    return misses;
+  }));
+  await p.setViewportSize({ width: height, height: width });
+  await p.setViewportSize({ width, height });
+  await p.evaluate(() => {
+    menuGo('main');
+    menuGo('settings', 'premium');
+  });
+  if (await p.evaluate(() => document.activeElement?.id === 'promoInput')) report('promo', ['лишний фокус в настройках']);
+  await p.evaluate(() => {
+    acct = { id: 'test', name: 'Ученик', ent: [] };
+    acctPaymentAccess = 'public';
+    menuGo('levels', levelTab(32));
+  });
+  await p.locator('[data-lvl="32"]').tap();
+  const unavailable = await p.evaluate(() => ['pay-free', 'pay-close', 'pay-buy'].filter(act => {
+    const button = ovCard.querySelector('[data-act="' + act + '"]');
+    return !fitsTouch(button, 24) || button.disabled;
+  }));
+  if (unavailable.length) report('exit', ['после входа ' + unavailable.join('/')]);
+  else {
+    await p.locator('[data-act="pay-free"]').tap();
+    const free = p.locator('[data-path]:visible, .lvcard:not(.locked):visible').first();
+    const offered = await free.waitFor({ timeout: 3000 }).then(() => true, () => false);
+    if (!offered) report('exit', ['нет бесплатных упражнений после выхода']);
+    else {
+      await free.tap();
+      await p.waitForFunction(() => game.li < PAYWALL.from && !game.done && !ovCard.querySelector('.paywall'), null,
+        { timeout: 3000 }).catch(() => report('exit', ['не запустился бесплатный заезд']));
+    }
+  }
+  await p.close();
+}
+async function premiumSizes(engine, name) {
+  for (const [w, h] of [[568, 320], [667, 375], [844, 390]]) await phonePremium(engine, name, w, h);
+}
+await premiumSizes(browser, 'Chromium');
+if (process.env.PW_WEBKIT) {
+  const { webkit } = createRequire(path.join(process.env.PW_WEBKIT, 'package.json'))('playwright-core');
+  const wk = await webkit.launch();
+  try { await premiumSizes(wk, 'WebKit'); } finally { await wk.close(); }
+}
+check('цена видна до нажатия на телефоне (@app-touch-premium-price)', !premiumFailures.price.length, premiumFailures.price.join(' | '));
+check('вход, выход и поддержка на коротком экране (@app-touch-premium-exit)', !premiumFailures.exit.length, premiumFailures.exit.join(' | '));
+check('поле промокода и активация в пределах экрана (@app-touch-premium-promo)', !premiumFailures.promo.length, premiumFailures.promo.join(' | '));
+
 check('в консоли нет ошибок', errors.length === 0, errors.join(' | '));
 
 const failed = results.filter(r => !r.ok);

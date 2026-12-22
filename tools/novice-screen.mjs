@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -13,7 +15,15 @@ const page=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTou
   deviceScaleFactor:mobile?2:1,serviceWorkers:'block'});
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
-await page.route(/^https?:/,r=>r.abort());
+const premiumFile=process.env.PREMIUM_GAME;
+const localURL='https://game.test/play/';
+await page.route(/^https?:/,r=>{
+  if(!premiumFile || r.request().url()!==localURL) return r.abort();
+  const body=readFileSync(premiumFile,'utf8');
+  const hashes=Array.from(body.matchAll(/<script>([\s\S]*?)<\/script>/g),
+    m=>"'sha256-"+createHash('sha256').update(m[1]).digest('base64')+"'");
+  return r.fulfill({body,contentType:'text/html; charset=utf-8',headers:{'Content-Security-Policy':"script-src "+hashes.join(' ')}});
+});
 page.setDefaultTimeout(5000);
 const cdp=mobile && engine==='chromium' ? await page.context().newCDPSession(page) : null;
 const input=!mobile?'клавиатура':cdp?'касания':'касания, удержание мышью';
@@ -174,6 +184,7 @@ async function journey(){
     if(n===5) await parallel();
     else await lesson();
     await finish.waitFor();
+    assert.equal(await page.locator('.paywall,[data-prompt]').isVisible(),false);
     await screenshot();
     if(n===2) assert.match(await coach.innerText(),/Выехал!/i);
     if(mobile) await finish.tap();
@@ -184,6 +195,23 @@ async function journey(){
     const result=await page.locator('#overlay .reshead + p').innerText();
     assert.match(result,/без касаний$/i);
     if(!one && n===5) assert.match(await page.locator('#overlay').innerText(),/Все 5 заездов пройдены/i);
+    if(premiumFile && !one){
+      assert.equal(await page.locator('.paywall').count(),0);
+      assert.equal(await button('premium-info').count(),n===5?1:0);
+      if(n===5){
+        await screenshot();
+        assert.match(await button('next').innerText(),/бесплатно/i);
+        await click(button('premium-info'));
+        await button('pay-close').waitFor();
+        await screenshot();
+        if(mobile) await click(button('pay-close'));
+        else await page.keyboard.press('Escape');
+        await click(button('next'));
+        await page.locator('#overlay').waitFor({state:'hidden'});
+        assert.match(await page.locator('#lvlName').innerText(),/^6\s*·/);
+        console.log('ok Возврат к № 6 без оплаты (@app-novice-premium-quiet)');
+      }
+    }
     assert.deepEqual(errors,[]);
     console.log('ok',n,result);
     if(!one && n!==5) await click(button('next'));
@@ -193,7 +221,7 @@ async function journey(){
 try{
   console.log(engine,browser.version(),width,height,input);
   const url=process.env.GAME_FILE?pathToFileURL(process.env.GAME_FILE):new URL('../index.html',import.meta.url);
-  await page.goto(url.href,{timeout:25000});
+  await page.goto(premiumFile?localURL:url.href,{timeout:25000});
   await journey();
 }catch(e){
   await screenshot().catch(err=>console.error(err.message));

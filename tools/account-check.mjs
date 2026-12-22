@@ -81,7 +81,7 @@ const browser = await chromium.launch({ executablePath: findChrome(), headless: 
 /* одна страница = один сценарий: свои вставки, свой мок API, своя задержка скрипта трекера */
 async function openGame({ rybbit = true, auth = null, rbDelay = 0, api = null, storage = {}, files = {}, premium = false, protectedBuild = null,
   viewport = { width: 1280, height: 720 }, touch = false, search = '', init = null } = {}) {
-  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch });
+  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errors = [], apiCalls = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -109,6 +109,7 @@ async function openGame({ rybbit = true, auth = null, rbDelay = 0, api = null, s
       const call = { method: req.method(), path: url.slice((ORIGIN + '/api/v1').length), body, auth: req.headers()['authorization'] || '' };
       apiCalls.push(call);
       const res = api ? await api(call) : { status: 404, json: { error: 'not-mocked' } };
+      if (res.offline) return route.abort('internetdisconnected');
       return route.fulfill({ status: res.status || 200, contentType: 'application/json', body: JSON.stringify(res.json || {}) });
     }
     if (files[url]) return route.fulfill(files[url]);
@@ -314,6 +315,9 @@ function mockApi(st) {
     if (c.path === '/auth/logout') return { json: { ok: true } };
     if (c.path === '/pay/create' && c.method === 'POST') {
       st.creates = (st.creates || 0) + 1;
+      if (st.createDelay) await new Promise(resolve => setTimeout(resolve, st.createDelay));
+      if (st.createError === 'offline') return { offline: true };
+      if (st.createError) return { status: st.createError, json: { error: 'unavailable' } };
       if ((st.ent || []).some((e) => e.product === 'premium')) return { status: 409, json: { error: 'owned' } };
       return { json: { url: 'https://auth.robokassa.ru/Merchant/Index.aspx?MerchantLogin=pozerkalam&InvId=777&IsTest=1', inv: 777, test: true } };
     }
@@ -405,7 +409,7 @@ const ovText = (page) => page.evaluate(() => document.getElementById('overlay').
   const st = {};
   const guest = JSON.stringify({ '1 · Гостевой': { n: 2, clean: 1, best: 40, bestHits: 0 }, __novice_returns_v1:{l10:1} });
   const nonce = 'N'.repeat(43);
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const apiCalls = [];
   await ctx.route('**/*', async route => {
@@ -449,7 +453,7 @@ const ovText = (page) => page.evaluate(() => document.getElementById('overlay').
 {
   /* iframe площадки: редирект невозможен — вход во вкладке и опрос сервера */
   const st = { pending: 2 };
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' });
   const apiCalls = [];
   await ctx.route('**/*', async route => {
     const url = route.request().url();
@@ -644,7 +648,7 @@ async function avatarState(page) {
     const ov = document.getElementById('overlay');
     return { lock, li: game.li, shown: ov.style.display !== 'none', h1: (ov.querySelector('h1') || {}).textContent,
       login: [...ov.querySelectorAll('.acctbtns button')].length, buy: !!ov.querySelector('[data-act="pay-buy"]'),
-      back: !!ov.querySelector('[data-act="pick"]'), restore: !!ov.querySelector('[data-act="pay-restore"]') };
+      back: !!ov.querySelector('[data-act="pay-free"]'), restore: !!ov.querySelector('[data-act="pay-restore"]') };
   });
   const pv = await rbEvents(page, 'paywall_view');
   check('закрытый уровень: замок на карточке, пейволл гостю с входом, без «Купить» до провайдера (@acct-paywall-screen)',
@@ -805,7 +809,7 @@ let offerViewA = [], offerClickA = [];
 }
 
 /* ---------- Премиум за 149 ₽ (#335) ---------- */
-/* замок: уровни 1–10 бесплатны, 11–32 закрыты; только сайт — в ЯИ, VK, Telegram и во фрейме замка нет */
+/* замок: уровни 1–10 бесплатны, 11–33 закрыты; только сайт — в ЯИ, VK, Telegram и во фрейме замка нет */
 {
   const { ctx, page, errors } = await openGame({ auth: ['vk', 'yandex'], api: mockApi({}), premium: true });
   const r = await page.evaluate((fault) => {
@@ -814,7 +818,7 @@ let offerViewA = [], offerClickA = [];
     /* у непройденной открытой карточки строки .d нет: под названием только прогресс или замок */
     const card = (i) => { const c = document.querySelector('.lvcard[data-lvl="' + i + '"]'), d = c.querySelector('.d');
       return { lock: c.classList.contains('locked'), d: d ? d.textContent : '' }; };
-    const out = { l10: card(9), l11: card(10), l32: card(31), path: noviceIdx().every((i) => !levelLocked(i)) };
+    const out = { l10: card(9), l11: card(10), l32: card(31), l33: card(32), path: noviceIdx().every((i) => !levelLocked(i)) };
     openLevel(10, 'pick'); const ov = document.getElementById('overlay');
     out.pay = { shown: !!ov.querySelector('.paywall'), price: /149 ₽ навсегда/.test(ov.textContent), login: ov.querySelectorAll('.acctbtns button').length,
       buy: !!ov.querySelector('[data-act="pay-buy"]'), promo: !!ov.querySelector('[data-act="promo-open"]'), li: game.li };
@@ -827,8 +831,8 @@ let offerViewA = [], offerClickA = [];
     history.replaceState(null, '', location.pathname + '?vk_platform=desktop_web'); out.vkParam = levelLocked(10); history.replaceState(null, '', location.pathname);
     return out;
   }, FAULT);
-  check('Премиум: уровни 1–10 открыты, 11–32 закрыты с ценой, путь новичка свободен; пейволл гостю — цена и вход, без «Купить»; вкладка и потолок готовности (@acct-premium-lock)',
-    !r.l10.lock && r.l11.lock && /Премиум · 149 ₽/.test(r.l11.d) && r.l32.lock && r.path && r.pay.shown && r.pay.price && r.pay.login === 2 && !r.pay.buy && r.pay.promo
+  check('Премиум: уровни 1–10 открыты, 11–33 закрыты с ценой, путь новичка свободен; пейволл гостю — цена и вход, без «Купить»; вкладка и потолок готовности (@acct-premium-lock)',
+    !r.l10.lock && [r.l11, r.l32, r.l33].every(c => c.lock && /Премиум · 149 ₽/.test(c.d)) && r.path && r.pay.shown && r.pay.price && r.pay.login === 2 && !r.pay.buy && r.pay.promo
       && r.pay.li !== 10 && r.tab && r.ceiling, JSON.stringify(r));
   check('Премиум только на сайте: в сборке Яндекс Игр и во фрейме замка нет, метка VK в адресе его не снимает (@acct-premium-site-only)',
     !r.ya && !r.frame && r.vkParam, JSON.stringify({ ya: r.ya, frame: r.frame, vkParam: r.vkParam }));
@@ -888,7 +892,9 @@ let offerViewA = [], offerClickA = [];
       if (before.wall) break;
       route.push(before.li);
       await page.evaluate(() => { game.hits = 0; game.t = 20; win(); });
-      await page.locator('#overlay [data-act="next"]').click();
+      const next = page.locator(step === 9 ? '#overlay [data-act="premium-info"]' : '#overlay [data-act="next"]');
+      if (!await next.isVisible()) break;
+      await next.click();
       if (step === 3) {
         const li = await page.evaluate(() => game.li);
         await page.reload();
@@ -899,9 +905,9 @@ let offerViewA = [], offerClickA = [];
     const finish = await page.evaluate(() => ({ wall: !!ovCard.querySelector('.paywall'), target: paywallLi,
       passed: LEVELS.slice(0, 10).filter(l => progPassed(l.name)).length }));
     const expected = [6, 9, 1, 8, 0, 2, 3, 4, 5, 7];
-    check('десять бесплатных зачётов без повторов ведут на пейволл 11 (@acct-free-course-once)',
+    check('после десяти зачётов общее предложение открывается только по выбору игрока (@acct-free-course-once)',
       JSON.stringify(route) === JSON.stringify(expected) && new Set(route).size === 10 && finish.passed === 10
-        && finish.wall && finish.target === 10 && !apiCalls.some(c => c.path.startsWith('/premium/'))
+        && finish.wall && (finish.target == null || finish.target < 0) && !apiCalls.some(c => c.path.startsWith('/premium/'))
         && !realErrors(errors).length,
       JSON.stringify({ route: route.map(i => i + 1), finish, errors: realErrors(errors) }));
     await page.evaluate(() => localStorage.setItem('trainer_last', LEVELS[7].name));
@@ -911,12 +917,18 @@ let offerViewA = [], offerClickA = [];
     check('перезагрузка продолжает непройденное, после десяти зачётов «Играть» ведёт к Премиуму (@acct-free-course-resume)',
       resumed?.before === 0 && resumed.after === 0 && returned.wall && returned.target === 10,
       JSON.stringify({ resumed, returned }));
+    await page.keyboard.press('Escape');
     await page.evaluate(() => localStorage.removeItem('trainer_last'));
     await page.reload();
     await page.locator('[data-act="play"]').click();
+    const afterDecline = await page.evaluate(() => menu.scr === 'levels' && !ovCard.querySelector('.paywall'));
+    if (afterDecline) {
+      await page.evaluate(() => doAct('tab:' + levelTab(10)));
+      await page.locator('.lvcard[data-lvl="10"]').click();
+    }
     const noLast = await page.evaluate(() => ({ wall: !!ovCard.querySelector('.paywall'), target: paywallLi }));
-    check('зачтённый бесплатный курс без сохранённого последнего уровня ведёт к Премиуму (@acct-free-course-synced)',
-      noLast.wall && noLast.target === 10, JSON.stringify(noLast));
+    check('после отказа доступны бесплатные заезды и осознанный выбор № 11 (@acct-free-course-synced)',
+      afterDecline && noLast.wall && noLast.target === 10, JSON.stringify({ afterDecline, noLast }));
     await page.evaluate(() => menuGo('levels', levelTab(6)));
     await page.locator('.lvcard[data-lvl="6"]').click();
     const picked = await page.evaluate(() => ({ li: game.li, passed: progPassed(LEVELS[6].name), wall: !!ovCard.querySelector('.paywall') }));
@@ -943,7 +955,8 @@ let offerViewA = [], offerClickA = [];
       build: typeof LEVELS[10].build }));
     check('Премиум после десятого бесплатного зачёта запускает уровень 11 с сервера (@acct-free-course-premium)',
       paidNext.li === 10 && !paidNext.wall && paidNext.build === 'function'
-        && apiCalls.filter(c => c.path === '/premium/levels/test').length === 1,
+        && apiCalls.filter(c => c.path === '/premium/levels/test').length === 1
+        && (await rbEvents(page, 'premium_prompt_view')).length === 0,
       JSON.stringify({ ...paidNext, privateRequests: apiCalls.filter(c => c.path.startsWith('/premium/')).length }));
     await page.evaluate(() => openLevel(26, 'practice', 'practice'));
     await page.waitForFunction(() => game.li === 26 && level.practice);
@@ -1037,7 +1050,8 @@ let offerViewA = [], offerClickA = [];
       access: acctPaymentAccess, entitled: entitled('premium') };
   });
   const buy = page.locator('#overlay [data-act="pay-buy"]');
-  const canBuy = await buy.isVisible();
+  const canBuy = await buy.isVisible() && await page.locator('.paywall').isVisible()
+    && await page.evaluate(() => paywallLi === 10);
   let back = null;
   if (canBuy) {
     await Promise.all([page.waitForURL(/auth\.robokassa\.ru/), buy.click()]);
@@ -1288,6 +1302,996 @@ for(const test of returnCases){
   await legacyReturnLogin(test,true);
   await legacyReturnLogin(test,false,true);
   await legacyReturnLogin(test,true,true);
+}
+
+
+async function premiumGame(st, options = {}) {
+  const test = await openGame({ auth: ['vk', 'yandex'], premium: true, api: mockApi(st), storage: LOGGED, ...options });
+  if (!options.storage) await test.page.waitForFunction(() => canBuyPremium(), null, { timeout: 5000 });
+  return test;
+}
+
+{
+  const { ctx, page } = await premiumGame({ paymentAccess: 'public' });
+  const samples = await page.evaluate(() => {
+    function pricing() {
+      menuGo('settings', 'premium');
+      const tab = ovCard.innerText;
+      openLevel(32, 'pick');
+      return [tab, ovCard.innerText];
+    }
+    const before = pricing();
+    LEVELS.push({ name: '★ Мой двор', custom: true });
+    const custom = pricing();
+    LEVELS.push({ name: '34 · Новый урок' });
+    return [before, custom, pricing()];
+  });
+  const landing = fs.readFileSync(path.join(ROOT, 'landing/src/pages/index.astro'), 'utf8').replaceAll('&nbsp;', ' ');
+  const price = landing.match(/<h3>Цена<\/h3>([\s\S]+?)<\/p>/)?.[1] || '';
+  const terms = text => /149\s*₽/.test(text) && /навсегда/i.test(text) && /пробк/i.test(text) && !/11[–-]32/.test(text);
+  const versions = samples.map((pair, k) => pair.map(text => terms(text)
+    && (k === 2 ? /11[–-]34|24\s+уров/i : /11[–-]33|23\s+уров/i).test(text)));
+  check('условия на сайте и в игре учитывают пробку и только штатные уровни (@acct-premium-range)',
+    versions.flat().every(Boolean) && terms(price), JSON.stringify({ versions, landing: terms(price) }));
+  await ctx.close();
+}
+
+for (const [action, source, tab] of [['practice:22', 'levels', 'city'], ['exam-start', 'exam', null]]) {
+  const { ctx, page } = await premiumGame({}, { storage: {}, viewport: { width: 844, height: 390 } });
+  await page.evaluate(({ source, tab }) => {
+    doAct('start'); menuGo('pause'); menuGo(source, tab, 'pause');
+  }, { source, tab });
+  const button = page.locator('#overlay [data-act="' + action + '"]');
+  await button.scrollIntoViewIfNeeded();
+  await button.focus();
+  const scroll = () => page.evaluate(() => ovCard.querySelector('.mbody').scrollTop);
+  const before = await scroll();
+  await button.click();
+  const close = page.getByRole('button', { name: 'Закрыть', exact: true });
+  const exits = await close.isVisible() && await page.locator('[data-act="pay-free"]').isVisible();
+  if (exits && source === 'exam') await close.click();
+  else await page.keyboard.press('Escape');
+  const back = await page.evaluate(() => ({ screen: menu.scr, tab: menu.tab, action: document.activeElement?.dataset.act }));
+  const after = back.screen === source ? await scroll() : null;
+  await page.keyboard.press('Escape');
+  const pause = await page.evaluate(() => menu.scr === 'pause' && paused);
+  check('выход возвращает фокус и прокрутку, Esc ведёт обратно в паузу (@acct-premium-return-focus)',
+    exits && back.screen === source && (!tab || back.tab === tab) && back.action === action && Math.abs(before - after) <= 1 && pause,
+    JSON.stringify({ action, exits, back, before, after, pause }));
+  await ctx.close();
+}
+
+for (const mode of ['settings', 'practice', 'owned']) {
+  const st = { paymentAccess: 'public' };
+  const { ctx, page } = await premiumGame(st);
+  await page.evaluate(mode => {
+    menuGo('levels', 'city');
+    doAct('practice:22');
+    if (mode === 'settings') { escAct(); menuGo('settings', 'premium'); }
+  }, mode);
+  const before = (await rbEvents(page, 'level_start')).length;
+  st.ent = [{ product: 'premium' }];
+  await page.evaluate(async mode => {
+    if (mode === 'owned') await payStart('premium');
+    else await payRestore();
+  }, mode);
+  const launches = (await rbEvents(page, 'level_start')).length - before;
+  const state = await page.evaluate(() => ({ active: premiumHas(), wrong: /не найдена/.test(ovCard.innerText),
+    li: game.li, practice: !!level.practice, screen: menu.scr }));
+  check('восстановление и ответ 409 учитывают только последнее намерение (@acct-premium-restore-target)',
+    state.active && !state.wrong && (mode === 'settings' ? launches === 0 && state.screen === 'settings'
+      : launches === 1 && state.li === 22 && state.practice) && (mode !== 'owned' || st.creates === 1),
+    JSON.stringify({ mode, launches, state }));
+  await ctx.close();
+}
+
+for (const cancel of ['close', 'error', 'profile']) {
+  const st = { paymentAccess: 'public', createDelay: 700, createError: cancel === 'error' ? 503 : 0 };
+  const { ctx, page } = await premiumGame(st);
+  const request = page.waitForRequest(r => r.url().endsWith('/pay/create'));
+  const response = page.waitForResponse(r => r.url().endsWith('/pay/create'));
+  const busy = await page.evaluate(() => {
+    menuGo('levels', 'city'); openLevel(22, 'pick');
+    const buy = ovCard.querySelector('[data-act="pay-buy"]');
+    buy.click(); buy.click();
+    return buy.disabled || !buy.isConnected || buy.getAttribute('aria-busy') === 'true';
+  });
+  await request;
+  const starts = await rbEvents(page, 'purchase_start');
+  if (cancel === 'profile') {
+    st.accountId = 'different';
+    await page.evaluate(async () => {
+      await authLogout();
+      authClaimed('vk', await apiRaw('/auth/claim', 'POST', {}));
+    });
+  } else await page.keyboard.press('Escape');
+  await response;
+  await page.waitForTimeout(200);
+  const stayed = page.url() === PAGE && await page.evaluate(cancel => cancel === 'profile'
+    ? acct?.id === 'different' : menu.scr === 'levels' && menu.tab === 'city', cancel);
+  check('поздний счёт не меняет экран и профиль (@acct-premium-checkout-race)',
+    busy && st.creates === 1 && stayed, JSON.stringify({ cancel, busy, requests: st.creates, stayed }));
+  check('одно намерение даёт одну попытку без персональных данных (@an-premium-intent)',
+    starts.length === 1 && starts[0].product === 'premium' && starts[0].li === 23
+      && !/acc123456789|Егор|InvId|token|Bearer/i.test(JSON.stringify(starts)), 'попыток ' + starts.length);
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public' };
+  const { ctx, page } = await premiumGame(st);
+  await page.evaluate(() => { menuGo('levels', 'city'); openLevel(22, 'pick'); });
+  for (const [k, error] of ['offline', 503, 403].entries()) {
+    st.createError = error;
+    await page.evaluate(() => payStart('premium'));
+    const controls = await page.evaluate(() => ({
+      failed: /связ|недоступ|не получилось|нельзя/i.test(ovCard.innerText),
+      exit: !!ovCard.querySelector('[data-act="pay-close"]'),
+      retry: !!ovCard.querySelector('[data-act="pay-buy"]:enabled')
+    }));
+    check('при ошибке создания счёта остаются выход и явный повтор (@acct-premium-retry)',
+      st.creates === k + 1 && controls.failed && controls.exit && (error === 403 || controls.retry),
+      JSON.stringify({ error, requests: st.creates, controls }));
+  }
+  await ctx.close();
+}
+
+
+for (const test of ['pending', 'mismatch', 'cancel']) {
+  const st = { paymentAccess: 'public' };
+  const { ctx, page, apiCalls } = await premiumGame(st, { init: () => {
+    if (!location.search.includes('InvId=')) return;
+    const schedule = window.setTimeout;
+    window.setTimeout = (fn, delay, ...args) => schedule(fn, delay === 2000 ? 5 : delay, ...args);
+  } });
+  await page.evaluate(() => openLevel(22, 'pick'));
+  await Promise.all([page.waitForURL(/auth\.robokassa\.ru/, { timeout: 5000 }), page.locator('[data-act="pay-buy"]').click()]);
+  if (test === 'mismatch') {
+    st.ent = [{ product: 'premium' }];
+    st.paid = true;
+  }
+  let release;
+  if (test === 'cancel') {
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/pay/status?*', async route => {
+      await gate;
+      return route.fulfill({ json: { status: 'paid' } });
+    });
+  }
+  const statusRequest = test === 'cancel' ? page.waitForRequest(/pay\/status/, { timeout: 5000 }) : null;
+  await page.goto(PAGE + '?InvId=' + (test === 'mismatch' ? '778' : '777'));
+  if (statusRequest) {
+    await statusRequest;
+    await page.keyboard.press('Escape');
+    st.ent = [{ product: 'premium' }];
+    release();
+  }
+  await page.waitForFunction(() => !/Проверяю оплату/.test(ovCard.innerText), null, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(250);
+  const state = await page.evaluate(() => ({
+    li: game.li, search: location.search, restore: !!ovCard.querySelector('[data-act="pay-restore"]'),
+    buy: !!ovCard.querySelector('[data-act="pay-buy"]'), exit: !!menu.scr || ovCard.querySelector('[data-act="pay-free"]') !== null
+  }));
+  const ok = (await rbEvents(page, 'purchase_ok')).length;
+  check('просроченный, чужой или отменённый возврат не выдаёт новую покупку (@acct-premium-pending)',
+    ok === 0 && state.li !== 22 && state.search === '' && st.creates === 1
+      && (test !== 'pending' || (state.restore && !state.buy && state.exit && apiCalls.some(c => c.path === '/pay/status?inv=777'))),
+    JSON.stringify({ test, ok, state }));
+  await ctx.close();
+}
+
+async function finishFree(page, count) {
+  await page.evaluate(count => {
+    for (const i of FREE_ORDER.slice(0, count)) {
+      openLevel(i, 'pick'); game.hits = 0; game.t = 22; win();
+    }
+  }, count);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+async function premiumEvents(page) {
+  return page.evaluate(() => (window.__rb || [])
+    .filter(([type, name]) => type === 'event' && /^(premium_prompt_|paywall_|purchase_)/.test(name))
+    .map(([, name, data]) => ({ name, ...data })));
+}
+
+function delayedAccount(st) {
+  const mock = mockApi(st);
+  let hold;
+  return {
+    pause(path) {
+      let release, notify;
+      const gate = new Promise(resolve => { release = resolve; });
+      const requested = new Promise(resolve => { notify = resolve; });
+      hold = { path, gate, notify };
+      return { requested, release };
+    },
+    async api(call) {
+      if (call.path !== hold?.path) return mock(call);
+      const current = hold;
+      hold = null;
+      const response = await mock(call);
+      current.notify();
+      await current.gate;
+      return response;
+    }
+  };
+}
+
+async function practiceOffer(page) {
+  for (const act of ['menu:levels', 'tab:city', 'practice:22']) {
+    await page.locator('#overlay [data-act="' + act + '"]').first().click();
+  }
+}
+
+for (const first of ['pay-buy', 'pay-restore', 'refresh', 'expired']) {
+  const st = { paymentAccess: 'public', promo: { LOCAL: { tag: 'test' } } };
+  const delayed = delayedAccount(st);
+  const { ctx, page } = await premiumGame(st, delayed);
+  await page.evaluate(() => menuGo('settings', 'premium'));
+  const other = await ctx.newPage();
+  await other.goto(PAGE);
+  await other.waitForFunction(() => canBuyPremium() && !syncBusy);
+  await other.evaluate(() => menuGo('settings', 'premium'));
+  const renewing = first === 'refresh' || first === 'expired';
+  st.refreshDead = first === 'expired';
+  const gate = delayed.pause(renewing ? '/auth/refresh' : first === 'pay-buy' ? '/pay/create' : '/me');
+  await page.evaluate(first => {
+    if (first === 'refresh' || first === 'expired') acctAccessExp = 0;
+    window.operation = first === 'pay-restore' ? payRestore() : payStart('premium');
+  }, first);
+  await gate.requested;
+  if (renewing) await page.keyboard.press('Escape');
+  if (first === 'expired') {
+    st.refreshDead = false;
+    st.ent = [{ product: 'premium' }];
+    await other.evaluate(async () => {
+      await authLogout();
+      authClaimed('vk', await apiRaw('/auth/claim', 'POST', {}));
+    });
+  } else if (first !== 'pay-restore') {
+    await other.locator('#promoInput').fill('LOCAL');
+    await other.locator('[data-act="promo-go"]').click();
+  } else {
+    st.ent = [{ product: 'premium' }];
+    await other.locator('[data-act="pay-restore"]').click();
+  }
+  await other.waitForFunction(() => premiumHas() && !promoBusy && !payAction);
+  const newer = await other.evaluate(() => authRead().refresh);
+  gate.release();
+  await page.evaluate(() => window.operation).catch(() => {});
+  const active = page.url() === PAGE && await page.evaluate(renewing => !levelLocked(22)
+    && (renewing ? menu.scr === 'main' : ovCard.innerText.includes('Премиум активен'))
+    && !sessionStorage.getItem('pz_pay'), renewing).catch(() => false);
+  const saved = await other.evaluate(refresh => authRead()?.refresh === refresh
+    && authRead().acct.ent.some(e => e.product === 'premium'), renewing ? 'R' + st.n : newer);
+  check('подтверждение в другом окне сохраняет доступ и отменяет старую операцию (@acct-premium-shared-access)',
+    active && saved, JSON.stringify({ first, active, saved }));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public', promo: { LOCAL: { status: 401 } } };
+  const delayed = delayedAccount(st);
+  const { ctx, page, apiCalls } = await premiumGame(st, { ...delayed,
+    init: () => Object.defineProperty(navigator, 'standalone', { value: true }) });
+  const click = act => page.locator('#overlay [data-act="' + act + '"]:visible').first().click();
+  await click('menu:settings');
+  await click('tab:premium');
+  await page.locator('#promoInput').fill('LOCAL');
+  const gate = delayed.pause('/promo/redeem');
+  await click('promo-go');
+  await gate.requested;
+  await page.keyboard.press('Escape');
+  await click('menu:profile');
+  await click('auth-logout');
+  st.accountId = 'second';
+  st.promo.LOCAL = { tag: 'test' };
+  await click('auth:vk');
+  await page.waitForFunction(() => acct?.id === 'second');
+  const count = apiCalls.length;
+  gate.release();
+  await page.waitForFunction(() => !promoBusy);
+  const after = apiCalls.slice(count).filter(c => ['/auth/refresh', '/promo/redeem'].includes(c.path)).length;
+  check('после смены аккаунта код не отправляется повторно (@acct-promo-retry-account)',
+    after === 0 && st.redeems.length === 1 && !st.ent, JSON.stringify({ after, attempts: st.redeems.length }));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public' };
+  const delayed = delayedAccount(st);
+  const { ctx, page, apiCalls } = await premiumGame(st, { ...delayed, storage: {},
+    init: () => Object.defineProperty(navigator, 'standalone', { value: true }) });
+  await page.evaluate(() => menuGo('settings', 'premium', 'main'));
+  const gate = delayed.pause('/auth/start');
+  await page.locator('[data-act="auth:vk"]').click();
+  await gate.requested;
+  await page.keyboard.press('Escape');
+  await practiceOffer(page);
+  await page.locator('[data-act="auth:yandex"]').click();
+  const started = await page.waitForFunction(() => !!acct, null, { timeout: 3000 }).then(() => true, () => false);
+  const response = page.waitForResponse('**/auth/start');
+  gate.release();
+  await response;
+  const starts = apiCalls.filter(c => c.path === '/auth/start').map(c => c.body.provider);
+  const claims = apiCalls.filter(c => c.path === '/auth/claim').length;
+  check('отменённый вход не задерживает следующий (@acct-login-after-cancel)',
+    started && starts.join(',') === 'vk,yandex' && claims === 1, JSON.stringify({ started, starts, claims }));
+  await ctx.close();
+}
+
+for (const first of ['pay-buy', 'pay-restore', 'promo-go']) {
+  const st = { paymentAccess: 'public', promo: { LOCAL: { tag: 'test' } } };
+  const delayed = delayedAccount(st);
+  const { ctx, page, apiCalls } = await premiumGame(st, delayed);
+  await page.evaluate(() => menuGo('settings', 'premium'));
+  await page.locator('#promoInput').fill('LOCAL');
+  const path = { 'pay-buy': 'pay/create', 'pay-restore': 'me', 'promo-go': 'promo/redeem' }[first];
+  const gate = delayed.pause('/' + path);
+  const started = apiCalls.length;
+  await page.locator('[data-act="' + first + '"]').click();
+  await gate.requested;
+  const locked = await page.evaluate(() => {
+    acctRerender();
+    const actions = ['pay-buy', 'pay-restore', 'promo-go'];
+    return actions.every(act => ovCard.querySelector('[data-act="' + act + '"]')?.disabled);
+  });
+  if (first === 'pay-buy') {
+    st.ent = [{ product: 'premium' }];
+    await page.evaluate(() => authMe());
+  }
+  gate.release();
+  await page.waitForFunction(() => !payAction && !promoBusy, null, { timeout: 2500 }).catch(() => {});
+  const stayed = page.url() === PAGE && await page.evaluate(() => !sessionStorage.getItem('pz_pay')
+    && (premiumHas() || !!ovCard.querySelector('[data-act="promo-go"]:enabled')));
+  const requests = apiCalls.slice(started).filter(c => ['/pay/create', '/promo/redeem'].includes(c.path));
+  check('покупка, восстановление и код исключают друг друга (@acct-premium-exclusive)',
+    locked && stayed && requests.length === Number(first !== 'pay-restore'), JSON.stringify({ first, locked, stayed }));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public' };
+  const delayed = delayedAccount(st);
+  const { ctx, page } = await premiumGame(st, delayed);
+  await practiceOffer(page);
+  const gate = delayed.pause('/me');
+  await page.evaluate(() => { window.firstRestore = payRestore(); });
+  await gate.requested;
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  st.ent = [{ product: 'premium' }];
+  await page.evaluate(async () => { menuGo('settings', 'premium'); await payRestore(); });
+  const active = () => page.evaluate(() => !levelLocked(22) && ovCard.innerText.includes('Премиум активен')
+    && authRead()?.acct.ent.some(e => e.product === 'premium'));
+  const before = await active();
+  gate.release();
+  await page.evaluate(() => window.firstRestore);
+  const after = await active();
+  check('поздний ответ не снимает восстановленный доступ (@acct-premium-last-restore)',
+    before && after, JSON.stringify({ before, after }));
+  await ctx.close();
+}
+
+for (const cancel of [true, false]) {
+  const st = { paymentAccess: 'public', createError: 503 };
+  const delayed = delayedAccount(st);
+  const { ctx, page, apiCalls } = await premiumGame(st, delayed);
+  await practiceOffer(page);
+  if (cancel) await page.evaluate(() => { acctAccessExp = 0; });
+  else st.createError = 401;
+  const gate = delayed.pause(cancel ? '/auth/refresh' : '/pay/create');
+  await page.evaluate(() => { window.buying = payStart('premium'); });
+  await gate.requested;
+  const before = (await rbEvents(page, 'purchase_start')).length;
+  if (cancel) await page.keyboard.press('Escape');
+  else st.createError = 503;
+  gate.release();
+  await page.evaluate(() => window.buying);
+  const starts = (await rbEvents(page, 'purchase_start')).length;
+  const requests = apiCalls.filter(c => c.path === '/pay/create').length;
+  check('начало покупки совпадает с запросом даже при обновлении входа (@an-premium-real-attempt)',
+    before === Number(!cancel) && starts === before && requests === (cancel ? 0 : 2),
+    JSON.stringify({ cancel, before, starts, requests }));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public' };
+  const delayed = delayedAccount(st);
+  const { ctx, page } = await premiumGame(st, delayed);
+  const gate = delayed.pause('/me');
+  await page.goto(PAGE + '?InvId=777&SignatureValue=test');
+  await gate.requested;
+  await practiceOffer(page);
+  const early = await page.evaluate(() => location.search === '' && history.state?.premium === true);
+  gate.release();
+  await page.waitForFunction(() => canBuyPremium());
+  const kept = await page.evaluate(() => history.state?.premium === true && !!payScreen);
+  await page.goBack();
+  const back = await page.evaluate(() => ({ search: location.search, screen: menu.scr, open: !!payScreen }));
+  check('возврат из кассы не меняет историю другого экрана (@acct-premium-return-history)',
+    early && kept && !back.open && back.screen === 'levels' && !back.search, JSON.stringify({ early, kept, back }));
+  await ctx.close();
+}
+
+{
+  const { ctx, page } = await premiumGame({ paymentAccess: 'public' });
+  await practiceOffer(page);
+  await page.locator('[data-act="promo-open"]').click();
+  const before = (await rbEvents(page, 'paywall_close')).length;
+  await page.locator('[data-act="tab:screen"]').click();
+  await page.keyboard.press('Escape');
+  const exits = await rbEvents(page, 'paywall_close');
+  check('выход через соседнюю вкладку учитывается один раз (@an-premium-tab-close)',
+    !before && exits.length === 1 && exits[0].via === 'practice' && exits[0].li === 23 && exits[0].reason === 'close',
+    JSON.stringify({ before, exits }));
+  await ctx.close();
+}
+
+for (const legacy of [true, false]) {
+  const st = { paymentAccess: 'public' };
+  const { ctx, page } = await premiumGame(st);
+  if (legacy) await page.evaluate(() => sessionStorage.setItem('pz_pay', JSON.stringify({ inv: 777, li: 22 })));
+  else {
+    await page.evaluate(() => menuGo('settings', 'premium'));
+    await Promise.all([page.waitForURL(/auth\.robokassa\.ru/), page.locator('[data-act="pay-buy"]').click()]);
+  }
+  st.ent = [{ product: 'premium' }];
+  st.paid = true;
+  await page.goto(PAGE + '?InvId=777');
+  await page.waitForFunction(() => window.__rb.some(e => e[1] === 'purchase_ok'), null, { timeout: 4000 });
+  const paid = await rbEvents(page, 'purchase_ok');
+  check('источник покупки различает настройки и старую версию (@an-premium-old-source)',
+    paid.length === 1 && (legacy ? paid[0].via === 'other' && paid[0].li === 23
+      : paid[0].via === 'settings' && !('li' in paid[0])), JSON.stringify({ legacy, paid }));
+  await ctx.close();
+}
+
+for (const stage of ['before', 'during']) {
+  const st = {paymentAccess:'public',createDelay:700};
+  const {ctx,page}=await premiumGame(st);
+  await page.evaluate(()=>{ menuGo('levels','city'); openLevel(22,'pick'); });
+  if(stage==='before'){
+    st.accountId='other';
+    await page.evaluate(()=>{
+      localStorage.setItem(AUTH_KEY,JSON.stringify({acct:{id:'other'},refresh:'another'}));
+      acctAccessExp=0;
+    });
+    await page.evaluate(()=>payStart('premium'));
+  }else{
+    const old=await ctx.newPage();
+    await old.goto(PAGE);
+    await old.waitForFunction(()=>canBuyPremium());
+    const req=page.waitForRequest('**/pay/create');
+    const response=page.waitForResponse('**/pay/create');
+    await page.locator('[data-act="pay-buy"]').click();
+    await req;
+    st.accountId='other';
+    await old.evaluate(async()=>{
+      await authLogout();
+      authClaimed('vk',await apiRaw('/auth/claim','POST',{}));
+    });
+    await response;
+  }
+  await page.waitForTimeout(300);
+  const stayed=page.url()===PAGE && await page.evaluate(()=>authRead()?.acct.id==='other'
+    && !ovCard.querySelector('[data-act="pay-buy"]:disabled') && !sessionStorage.getItem('pz_pay'));
+  check('смена аккаунта в другой вкладке отменяет оплату (@acct-premium-other-tab)',
+    stayed && (st.creates||0)===(stage==='before'?0:1), JSON.stringify({stage,stayed,creates:st.creates||0}));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'});
+  let release;
+  const gate=new Promise(resolve=>{ release=resolve; });
+  await page.route('**/me',async r=>{
+    await gate;
+    await r.fulfill({json:{account:{id:'acc123456789',payment_access:'public'},entitlements:[]}});
+  });
+  const req=page.waitForRequest('**/me');
+  await page.goto(PAGE+'?InvId=777');
+  await req;
+  await page.locator('[data-act="play"]').click();
+  release();
+  await page.waitForTimeout(350);
+  const state=await page.evaluate(()=>({driving:!paused && !menu.scr && game.li===levelAt(1),query:location.search}));
+  check('медленная проверка при входе не прерывает заезд (@acct-premium-boot-race)',
+    state.driving && !state.query,JSON.stringify(state));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'});
+  await finishFree(page,10);
+  const before=(await rbEvents(page,'level_start')).length;
+  for(let n=0;n<4;n++) await page.keyboard.down('r');
+  await page.keyboard.up('r');
+  const repeated=(await rbEvents(page,'level_start')).slice(before);
+  check('повтор десятого заезда клавишей R учитывается один раз (@an-premium-milestones)',
+    repeated.length===1 && repeated[0].via==='again' && repeated[0].replay===1,JSON.stringify(repeated));
+  await ctx.close();
+}
+
+for(const stage of ['before','during']){
+  const st={paymentAccess:'public',promo:{LOCAL:{tag:'t'}}};
+  const {ctx,page}=await premiumGame(st);
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');doAct('promo-open');});
+  const switchUser=()=>page.evaluate(()=>{
+    localStorage.setItem(AUTH_KEY,JSON.stringify({acct:{id:'other'},refresh:'another'}));
+  });
+  if(stage==='before') await switchUser();
+  else await page.route('**/promo/redeem',async r=>{ await switchUser(); await r.fallback(); });
+  await page.evaluate(()=>promoRedeem('LOCAL'));
+  const state=await page.evaluate(()=>({stored:authRead()?.acct.id,practice:!!level.practice,
+    premium:premiumHas(),code:sessionStorage.getItem('pz_promo')}));
+  check('промокод не возвращает предыдущий аккаунт из другой вкладки (@acct-premium-other-tab)',
+    state.stored==='other' && !state.practice && !state.premium && !state.code
+      && (st.redeems?.length||0)===(stage==='before'?0:1), JSON.stringify({stage,state,requests:st.redeems?.length||0}));
+  await ctx.close();
+}
+
+for(const from of ['settings','practice']){
+  const {ctx,page}=await premiumGame({paymentAccess:'public'},{storage:{}});
+  await page.evaluate(from=>{
+    if(from==='settings') menuGo('settings','premium','main');
+    else{ menuGo('levels','city'); doAct('practice:22'); doAct('promo-open'); }
+  },from);
+  let release;
+  const gate=new Promise(resolve=>{ release=resolve; });
+  await page.route('**/auth/start',async r=>{ await gate; await r.fallback(); });
+  const req=page.waitForRequest('**/auth/start');
+  await page.locator('[data-act="auth:vk"]').click();
+  await req;
+  await page.keyboard.press('Escape');
+  release();
+  await page.waitForTimeout(300);
+  const stayed=page.url()===PAGE && await page.evaluate(from=>!authStarting && !authWait
+    && (from==='settings'?menu.scr==='main':!!ovCard.querySelector('.paywall')),from);
+  check('поздний вход не уводит с выбранного экрана (@acct-premium-boot-race)',stayed,from);
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'},{storage:{}});
+  await page.evaluate(()=>menuGo('levels','city'));
+  await page.locator('[data-act="practice:22"]').focus({timeout:2500});
+  for(let n=0;n<4;n++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  const events=await premiumEvents(page);
+  check('удержание Enter оставляет один экран без отказа (@an-premium-intent)',
+    events.length===1 && events[0].name==='paywall_view' && await page.evaluate(()=>promptState()!=='off'), JSON.stringify(events));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'},{storage:{}});
+  await finishFree(page,5);
+  await page.locator('[data-act="premium-info"]').click();
+  await Promise.all([page.waitForURL(/id\.vk\.ru/),page.locator('[data-act="auth:vk"]').click()]);
+  await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+  await page.locator('[data-act="pay-free"]').click();
+  const play=page.locator('[data-act="play"]');
+  const label=await play.isVisible()?await play.innerText():'';
+  if(label) await play.click();
+  check('после входа из пятёрки бесплатная игра продолжается с шестого (@an-premium-prompts)',
+    /6\s*·/.test(label) && await page.evaluate(()=>!paused && game.li===levelAt(6)),label);
+  await ctx.close();
+}
+
+for(const from of ['settings','profile','practice']){
+  const st={paymentAccess:'public',promo:{LOCAL:{tag:'t'}}};
+  const {ctx,page}=await premiumGame(st,{storage:{},search:'?promo=LOCAL'});
+  await page.locator('#promoInput').fill('');
+  if(from!=='settings'){
+    await page.keyboard.press('Escape');
+    await page.evaluate(from=>{
+      if(from==='profile') menuGo('profile');
+      else{menuGo('levels','city');doAct('practice:22');}
+    },from);
+  }
+  await Promise.all([page.waitForURL(/id\.vk\.ru/),page.locator('[data-act="auth:vk"]').click()]);
+  await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+  await page.waitForFunction(()=>!!acct && !promoBusy);
+  check('стёртый промокод не отправляется после входа (@acct-premium-promo-focus)',
+    !st.redeems && await page.evaluate(()=>!premiumHas() && !sessionStorage.getItem('pz_promo')),JSON.stringify({from,redeems:st.redeems}));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public',ent:[{product:'premium'}]});
+  await page.route('**/premium/levels/test',async r=>{
+    await page.evaluate(()=>localStorage.setItem(AUTH_KEY,JSON.stringify({acct:{id:'other'},refresh:'another'})));
+    await r.fulfill({status:403,json:{error:'premium-required'}});
+  });
+  const result=await page.evaluate(async()=>{
+    PREMIUM_META[22]=LEVELS[22];
+    await openPremiumLevel(22,'practice','practice',++premiumOpenSeq);
+    return {user:authRead()?.acct.id,wall:!!payScreen};
+  });
+  check('поздний отказ на загрузку не затирает смену аккаунта (@acct-premium-other-tab)',
+    result.user==='other' && !result.wall,JSON.stringify(result));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public',promo:{LOCAL:{tag:'t'}}});
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');doAct('promo-open');});
+  let release;
+  const gate=new Promise(resolve=>{ release=resolve; });
+  await page.route('**/promo/redeem',async r=>{ await gate; await r.fallback(); });
+  const req=page.waitForRequest('**/promo/redeem');
+  await page.locator('#promoInput').fill('LOCAL');
+  await page.locator('[data-act="promo-go"]').click();
+  await req;
+  await page.keyboard.press('Escape');
+  release();
+  await page.waitForFunction(()=>!promoBusy);
+  const state=await page.evaluate(()=>({practice:!!level.practice,premium:premiumHas(),offer:!!payScreen}));
+  check('после выхода из ввода промокода доступ сохраняется без автозапуска (@acct-premium-promo-focus)',
+    state.premium && !state.practice && !state.offer,JSON.stringify(state));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({},{storage:{},touch:true,viewport:{width:667,height:375}});
+  await finishFree(page,5);
+  await page.locator('[data-act="premium-info"]').tap();
+  await page.locator('[data-act="pay-free"]').tap();
+  const next=page.locator('[data-act="next"]');
+  if(await next.isVisible()) await next.tap();
+  check('из предложения после пятёрки виден путь к шестому (@an-premium-prompts)',
+    await page.evaluate(()=>!paused && game.li===levelAt(6) && !game.done)
+      && (await rbEvents(page,'paywall_close')).at(-1)?.reason==='free');
+  await ctx.close();
+}
+
+for (const flow of ['practice','owned','late']){
+  const st={paymentAccess:'public'};
+  const {ctx,page}=await premiumGame(st,{storage:{}});
+  await finishFree(page,1);
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');});
+  if(flow==='owned'){
+    st.ent=[{product:'premium'}];
+    await page.locator('[data-act="promo-open"]').click();
+  }
+  await Promise.all([page.waitForURL(/id\.vk\.ru/),page.locator('[data-act="auth:vk"]').click()]);
+  let release;
+  if(flow==='late'){
+    const gate=new Promise(resolve=>{ release=resolve; });
+    await page.route('**/auth/claim',async r=>{ await gate; await r.fallback(); });
+  }
+  await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+  if(release){
+    await page.locator('[data-act="play"]').click();
+    release();
+  }
+  await page.waitForFunction(()=>!!acct);
+  if(flow==='practice'){
+    const prompts=await premiumEvents(page);
+    check('возврат к практике после входа не считается посещением меню (@an-premium-prompts)',
+      !prompts.length && !(await rbEvents(page,'premium_menu_open')).length,JSON.stringify(prompts));
+    st.createError=503;
+    await page.evaluate(()=>payStart('premium'));
+    const events=await rbEvents(page,'purchase_start');
+    check('источник практики сохраняется после входа (@an-premium-intent)',
+      events.length===1 && events[0].via==='practice' && events[0].li===23,JSON.stringify(events));
+  }else{
+    if(flow==='owned' && await page.locator('[data-act="brief"]').isVisible()) await page.locator('[data-act="brief"]').click();
+    const after=await page.evaluate(()=>({li:levelNumber(game.li),driving:!paused && !menu.scr,
+      practice:!!level.practice,buy:!!ovCard.querySelector('[data-act="pay-buy"]')}));
+    check('возврат из входа сохраняет свободный заезд или выбранную практику (@acct-premium-boot-race)',
+      after.driving && !after.buy && (release?after.li===2:after.li===23 && after.practice),JSON.stringify({flow,after}));
+  }
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public',pending:500},{storage:{},
+    init:()=>Object.defineProperty(navigator,'standalone',{value:true})});
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');});
+  await page.locator('[data-act="auth:vk"]').click();
+  await page.locator('[data-act="auth-cancel"]').click();
+  check('после отмены можно снова выбрать вход (@acct-premium-boot-race)',
+    await page.locator('.paywall button.oauth:enabled').count()===2);
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({},{storage:{pz_premium_guest:'first'},touch:true,
+    viewport:{width:390,height:844},init:()=>localStorage.setItem('trainer_touch','1')});
+  const consumed=await page.evaluate(()=>promptState()!=='first');
+  const hidden=await premiumEvents(page);
+  await page.setViewportSize({width:844,height:390});
+  await page.locator('[data-act="premium-info"]').waitFor({state:'visible'});
+  await page.waitForTimeout(200);
+  const visible=await premiumEvents(page);
+  check('поворот телефона не создаёт невидимый показ (@an-premium-prompts)',
+    !consumed && !hidden.length && visible.length===1 && visible[0].name==='premium_prompt_view',JSON.stringify({hidden,visible}));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'});
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');doAct('promo-open');});
+  await page.locator('#promoInput').fill('TEST');
+  const draft=await page.evaluate(async()=>{
+    $('promoInput').setSelectionRange(1,3);
+    await authMe();
+    const el=$('promoInput');
+    return [el.value,el.selectionStart,el.selectionEnd,el===document.activeElement];
+  });
+  check('обновление профиля сохраняет черновик промокода (@acct-premium-promo-focus)',
+    draft.join()==='TEST,1,3,true',JSON.stringify(draft));
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'},{storage:{}});
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');});
+  await page.reload();
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');});
+  await page.goBack();
+  const back=await page.evaluate(()=>menu.scr==='levels' && !ovCard.querySelector('.paywall'));
+  check('после перезагрузки одного «Назад» достаточно (@acct-premium-return-focus)', back);
+  await ctx.close();
+}
+
+{
+  const {ctx,page}=await premiumGame({paymentAccess:'public'},{storage:{pz_premium_guest:'off'}});
+  await finishFree(page,10);
+  await page.keyboard.down('n');
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('n');
+  await page.keyboard.up('n');
+  check('удержание N не открывает предложение повторно после отказа (@an-premium-intent)',
+    (await rbEvents(page,'paywall_view')).length===1 && !await page.locator('.paywall').count());
+  await ctx.close();
+}
+
+{
+  const st={paymentAccess:'public',createDelay:700};
+  const {ctx,page}=await premiumGame(st);
+  await page.evaluate(()=>{menuGo('levels','city');doAct('practice:22');doAct('promo-open');});
+  const sent=page.waitForRequest('**/pay/create');
+  const response=page.waitForResponse('**/pay/create');
+  await page.locator('[data-act="pay-buy"]').click();
+  await sent;
+  await page.keyboard.press('Escape');
+  await response;
+  await page.waitForTimeout(300);
+  const stayed=page.url()===PAGE && await page.locator('.paywall [data-act="pay-buy"]:enabled').count()===1;
+  check('выход со вкладки промокода отменяет переход к кассе (@acct-premium-checkout-race)',
+    stayed && st.creates===1,JSON.stringify({stayed,creates:st.creates}));
+  await ctx.close();
+}
+
+for (const owned of [true, false]) {
+  const st = { paymentAccess: 'public', ent: owned ? [{ product: 'premium' }] : [], promo: { LOCAL: { tag: 't' } } };
+  const { ctx, page } = await premiumGame(st, { storage: {}, touch: true, viewport: { width: 844, height: 390 },
+    init: () => Object.defineProperty(navigator, 'standalone', { value: true }) });
+  await page.evaluate(() => { menuGo('levels', 'city'); doAct('practice:22'); });
+  await page.locator('[data-act="promo-open"]').tap();
+  if (!owned) await page.locator('#promoInput').fill('LOCAL');
+  await page.locator('[data-act="auth:vk"]').tap();
+  await page.waitForFunction(() => !!acct && !authWait && !promoBusy);
+  const state = await page.evaluate(() => ({ li: levelNumber(game.li), practice: !!level.practice, owned: premiumHas(),
+    screen: menu.scr, offer: !!payScreen || !!ovCard.querySelector('[data-act="pay-buy"]') }));
+  const starts = (await rbEvents(page, 'level_start')).filter(e => e.li === 23).length;
+  const redeemed = st.redeems?.length || 0;
+  check('вход во вкладке из формы промокода открывает выбранную практику один раз (@acct-poll-premium-practice)',
+    st.mode === 'poll' && state.owned && state.li === 23 && state.practice && !state.screen && !state.offer
+      && starts === 1 && redeemed === (owned ? 0 : 1) && !st.creates, JSON.stringify({ owned, state, starts, redeemed }));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public', promo: { LOCAL: { tag: 't' } } };
+  const { ctx, page } = await premiumGame(st, { storage: {} });
+  await page.evaluate(() => menuGo('settings', 'premium', 'main'));
+  await page.locator('#promoInput').fill('LOCAL');
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/auth/start', async route => { await gate; await route.fallback(); });
+  const pending = page.waitForRequest('**/auth/start');
+  await page.locator('[data-act="auth:vk"]').click();
+  await pending;
+  await page.keyboard.press('Escape');
+  release();
+  await page.waitForFunction(() => !authStarting);
+  await page.evaluate(() => { menuGo('levels', 'city'); doAct('practice:22'); });
+  await Promise.all([page.waitForURL(/id\.vk\.ru/), page.locator('[data-act="auth:vk"]').click()]);
+  await page.goto(PAGE + '#auth=SID_' + 'a'.repeat(30));
+  await page.waitForFunction(() => !!acct && !promoBusy);
+  const state = await page.evaluate(() => ({ owned: premiumHas(), mode: payScreen?.intent.mode,
+    buy: !!ovCard.querySelector('.paywall [data-act="pay-buy"]') }));
+  check('вход из практики после отмены не активирует промокод из настроек (@acct-promo-login-cancel)',
+    !st.redeems && !state.owned && state.mode === 'practice' && state.buy, JSON.stringify({ state, redeemed: st.redeems?.length || 0 }));
+  await ctx.close();
+}
+
+for (const count of [5, 10]) {
+  const { ctx, page } = await premiumGame({}, { storage: {} });
+  await finishFree(page, count);
+  const prompt = count === 5 ? 'result_five' : 'result_ten';
+  const info = page.locator('[data-act="premium-info"]');
+  const visible = await info.isVisible();
+  if (visible) await info.click();
+  const wall = await page.locator('.paywall').isVisible();
+  await page.keyboard.down('n');
+  for (let k = 0; k < 3; k++) await page.keyboard.press('n');
+  await page.keyboard.up('n');
+  await page.evaluate(() => { acctRerender(); resize(); });
+  await page.keyboard.press('Escape');
+  const back = await page.evaluate(() => game.done && ovEl.style.display !== 'none' && !!ovCard.querySelector('[data-act="again"]'));
+  const focus = await page.evaluate(() => document.activeElement?.dataset.act);
+  check('Esc возвращает фокус на бесплатный путь (@acct-premium-return-focus)',
+    focus === (count === 5 ? 'next' : 'free-list'), JSON.stringify({count,focus}));
+  const events = await premiumEvents(page);
+  const expected = ['premium_prompt_view', 'premium_prompt_click', 'paywall_view', 'paywall_close'];
+  const selected = events.filter(e => e.name !== 'premium_prompt_view' || e.prompt === prompt);
+  check('одно открытие после финиша, N и обновление профиля его не дублируют (@an-premium-intent)',
+    visible && wall && back && selected.map(e => e.name).join() === expected.join() && selected[3]?.reason === 'esc'
+      && selected.slice(0, 3).every(e => e.prompt === prompt) && !('li' in selected[2]) && !('kind' in selected[2]),
+    JSON.stringify({ count, visible, wall, back, selected }));
+  if (count === 5 && back && await page.locator('[data-act="next"]').isVisible()) {
+    await page.locator('[data-act="next"]').click();
+    check('после закрытия предложения продолжается бесплатный курс (@an-premium-prompts)',
+      await page.evaluate(() => game.li === levelAt(6) && !game.done && !paused)
+        && (await rbEvents(page, 'level_start')).at(-1)?.li === 3);
+  }
+  await ctx.close();
+}
+
+{
+  const { ctx, page } = await premiumGame({}, { storage: {} });
+  await finishFree(page, 5);
+  await page.setViewportSize({ width: 900, height: 520 });
+  await page.evaluate(() => { acctRerender(); resize(); });
+  await page.locator('[data-act="next"]').click();
+  const events = await premiumEvents(page);
+  check('продолжение после пятёрки без отказа и без лишнего показа (@an-premium-prompts)',
+    events.length === 1 && events[0].name === 'premium_prompt_view' && events[0].prompt === 'result_five'
+      && await page.evaluate(() => game.li === levelAt(6) && !game.done), JSON.stringify(events));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public' };
+  const { ctx, page } = await premiumGame(st, { storage: {} });
+  await finishFree(page, 1);
+  await page.evaluate(() => { menuGo('main'); acctRerender(); resize(); });
+  const hide = page.locator('[data-act="premium-hide"]');
+  if (await hide.isVisible()) await hide.click();
+  const events = await premiumEvents(page);
+  const opens = await rbEvents(page, 'premium_menu_open');
+  check('скрытие из меню учитывается единожды (@an-premium-prompts)',
+    events.map(e => e.name).join() === 'premium_prompt_view,premium_prompt_dismiss'
+      && events.every(e => e.prompt === 'menu_first') && opens.length === 1 && opens[0].prompt === 'menu_first',
+    JSON.stringify({ events, opens }));
+  const shown = [];
+  for (const id of ['first', 'second']) {
+    st.accountId = id;
+    await page.evaluate(async () => {
+      if (acct) { await authLogout(); localStorage.removeItem(PROG_KEY); }
+      authClaimed('vk', await apiRaw('/auth/claim', 'POST', {}));
+    });
+    await page.waitForFunction(id => acct?.id === id && !syncBusy, id);
+    await finishFree(page, 5);
+    shown.push(await page.locator('[data-act="premium-info"]').isVisible());
+  }
+  check('отказ гостя следует за ним после входа и не мешает другому профилю (@acct-premium-profile-hide)',
+    !shown[0] && shown[1], JSON.stringify(shown));
+  await ctx.close();
+}
+
+for (const [width, height] of [[568, 320], [667, 375]]) {
+  const st = { paymentAccess: 'public', promo: { VK2026: { tag: 'vk' } } };
+  const { ctx, page } = await premiumGame(st, { viewport: { width, height }, touch: true, storage: {} });
+  await page.evaluate(() => { setTouch(true); openLevel(22, 'pick'); });
+  await page.locator('[data-act="promo-open"]').tap();
+  const field = page.locator('#promoInput');
+  const visible = await field.evaluate(input => {
+    const rect = input.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight && document.elementFromPoint(rect.x + 5, rect.y + 5) === input;
+  });
+  await field.fill('VK2026');
+  if (width === 568) await page.locator('[data-act="promo-go"]').tap();
+  else await page.keyboard.press('Enter');
+  const next = await page.evaluate(() => {
+    const bounds = ovCard.querySelector('.mbody').getBoundingClientRect();
+    const status = ovCard.querySelector('[role="status"]');
+    const buttons = [...ovCard.querySelectorAll('button.oauth')];
+    const inside = el => {
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && r.top >= Math.max(0, bounds.top) - 1 && r.bottom <= Math.min(innerHeight, bounds.bottom) + 1;
+    };
+    return !!status && /промокод.*после входа/i.test(status.innerText) && buttons.length === 2
+      && [status, ...buttons].every(inside);
+  });
+  check('подсказка и обе кнопки входа видны после активации гостем (@acct-promo-login-visible)',
+    next && !st.redeems && !st.creates, JSON.stringify({ width, next }));
+  await Promise.all([page.waitForURL(/id\.vk\.ru/, { timeout: 5000 }), page.locator('[data-act="auth:vk"]').tap()]);
+  await page.goto(PAGE + '#auth=SID_' + 'a'.repeat(30));
+  await page.waitForFunction(() => entitled('premium'), null, { timeout: 5000 }).catch(() => {});
+  const tracked = await rbEvents(page);
+  check('поле видно без прокрутки, после входа введённый код применяется один раз (@acct-premium-promo-focus)',
+    visible && st.redeems?.length === 1 && st.redeems[0] === 'VK2026' && await page.evaluate(() => entitled('premium'))
+      && !JSON.stringify(tracked).includes('VK2026') && !st.creates,
+    JSON.stringify({ width, visible, count: st.redeems?.length || 0 }));
+  await ctx.close();
+}
+
+
+{
+  const { ctx, page, errors } = await premiumGame({}, { storage: {}, rybbit: false, init: () => {
+    for (const name of ['getItem', 'setItem']) Storage.prototype[name] = () => { throw new DOMException('storage blocked'); };
+  } });
+  await finishFree(page, 1);
+  await page.evaluate(() => menuGo('main'));
+  const early = await page.locator('[data-act="premium-info"]').isVisible();
+  await page.evaluate(() => { menuGo('levels', 'city'); openLevel(22, 'pick'); });
+  const explicit = await page.locator('.paywall').isVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => openLevel(6, 'pick'));
+  const free = await page.evaluate(() => game.li === 6 && !paused && !AN_RB && AN_BUF.length === 0);
+  check('без хранилища и аналитики работает явный выбор (@an-premium-storage)',
+    !early && explicit && free && !realErrors(errors).length, JSON.stringify({ early, explicit, free, errors: realErrors(errors) }));
+  await ctx.close();
+}
+
+{
+  const st = { paymentAccess: 'public' };
+  const { ctx, page } = await premiumGame(st, { storage: {} });
+  await finishFree(page, 1);
+  await page.evaluate(() => menuGo('main'));
+  const info = page.locator('[data-act="premium-info"]');
+  const prompt = await info.isVisible();
+  let resumed = false, paid = false;
+  if (prompt) {
+    await info.click();
+    const before = await premiumEvents(page);
+    await Promise.all([page.waitForURL(/id\.vk\.ru/, { timeout: 5000 }), page.locator('[data-act="auth:vk"]').click()]);
+    await page.goto(PAGE + '#auth=SID_' + 'a'.repeat(30));
+    await page.waitForFunction(() => canBuyPremium(), null, { timeout: 5000 });
+    const buy = page.locator('[data-act="pay-buy"]');
+    resumed = before.map(e => e.name).join() === 'premium_prompt_view,premium_prompt_click,paywall_view'
+      && before.every(e => e.prompt === 'menu_first') && await buy.isVisible() && !st.creates
+      && (await premiumEvents(page)).length === 0;
+    if (resumed) {
+      await Promise.all([page.waitForURL(/auth\.robokassa\.ru/, { timeout: 5000 }), buy.click()]);
+      st.ent = [{ product: 'premium' }];
+      st.paid = true;
+      await page.goto(PAGE + '?InvId=777');
+      await page.waitForFunction(() => window.__rb?.some(e => e[1] === 'purchase_ok'), null, { timeout: 5000 }).catch(() => {});
+      const events = await premiumEvents(page);
+      paid = st.creates === 1 && events.length === 1 && events[0].name === 'purchase_ok'
+        && !('li' in events[0]) && !('kind' in events[0]) && (await rbEvents(page, 'level_start')).length === 0
+        && await page.evaluate(() => entitled('premium') && menu.scr === 'main');
+    }
+  }
+  check('вход без цели не дублирует показ и покупка не запускает урок (@an-premium-login)',
+    prompt && resumed && paid, JSON.stringify({ prompt, resumed, paid }));
+  await ctx.close();
+}
+
+
+{
+  const { ctx, page } = await premiumGame({}, { storage: {} });
+  await finishFree(page, 10);
+  await page.evaluate(() => { doAct('again'); game.t = 24; win(); });
+  const starts = await rbEvents(page, 'level_start');
+  const wins = await rbEvents(page, 'level_win');
+  const milestones = wins.map(e => e.milestone || 0);
+  const remaining = wins.map(e => e.free_next);
+  const repeats = starts.map(e => e.replay);
+  check('рубежи и остаток курса не сбрасываются на повторе (@an-premium-milestones)',
+    milestones.join() === '1,0,0,0,5,0,0,0,0,10,0' && remaining.join() === '1,1,1,1,1,1,1,1,1,0,0'
+      && repeats.join() === '0,0,0,0,0,0,0,0,0,0,1',
+    JSON.stringify({ milestones, remaining, repeats }));
+  await ctx.close();
 }
 
 await browser.close();

@@ -305,8 +305,8 @@ const originals = meshes.map(verifiedMesh);
 const loader = await okPage.page.evaluate(() => readMesh.toString());
 const before = originals.reduce((sum, m) => sum + Buffer.byteLength(JSON.stringify(m)), 0);
 const after = meshes.reduce((sum, text) => sum + Buffer.byteLength(text), Buffer.byteLength(loader));
-check('компактные модели вместе с загрузчиком освобождают 25 КиБ (@dist-mesh-reserve)',
-  before - after >= 25 * 1024, `${before} → ${after} байт, экономия ${before - after}`);
+check('компактные модели вместе с загрузчиком освобождают 60 КиБ (@dist-mesh-reserve)',
+  before - after >= 60 * 1024, `${before} → ${after} байт, экономия ${before - after}`);
 
 const carSource = JSON.stringify(originals[0]);
 const carExact = await okPage.page.evaluate(source => {
