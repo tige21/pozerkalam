@@ -980,6 +980,173 @@ let offerViewA = [], offerClickA = [];
       customNext.name === '1 · Заезд в карман под 45°' && !customNext.wall, JSON.stringify(customNext));
     await ctx.close();
   }
+  {
+    const st = { paymentAccess: 'public', protectedScript: protectedBuild.script };
+    const mock = mockApi(st);
+    let statusSeen = false, fail = true;
+    const api = async call => {
+      if (call.path.startsWith('/pay/status')) statusSeen = true;
+      if (statusSeen && call.path === '/me' && fail) return { offline: true };
+      return mock(call);
+    };
+    const { ctx, page, apiCalls } = await premiumGame(st, { protectedBuild, api });
+    await practiceOffer(page);
+    await Promise.all([page.waitForURL(/auth\.robokassa\.ru/), page.locator('[data-act="pay-buy"]').click()]);
+    st.ent = [{ product: 'premium' }];
+    st.paid = true;
+    await page.goto(PAGE + '?InvId=777');
+    await page.waitForFunction(() => payScreen?.pending && !payAction);
+    const retry = page.locator('[data-act="pay-restore"]');
+    const ready = await retry.isVisible() && await retry.isEnabled()
+      && !await page.locator('[data-act="pay-buy"],[data-act="promo-open"]').count();
+    const before = (await rbEvents(page, 'purchase_ok')).length;
+    if (ready) {
+      await retry.click();
+      await page.waitForFunction(() => !payAction);
+      fail = false;
+      await retry.click();
+      await page.waitForFunction(() => level.practice && game.li === 22);
+    }
+    const receipts = await rbEvents(page, 'purchase_ok');
+    check('после обрыва связи можно подтвердить тот же счёт и открыть практику (@acct-premium-paid-retry)',
+      ready && !before && receipts.length === 1 && receipts[0].via === 'practice' && receipts[0].li === 23
+        && st.creates === 1 && apiCalls.filter(c => c.path === '/premium/levels/test').length === 1,
+      JSON.stringify({ ready, before, receipts, creates: st.creates }));
+    await ctx.close();
+  }
+  for (const mode of ['pwa', 'redirect', 'waiting', 'other', 'early', 'early-other']) {
+    const early = mode.startsWith('early');
+    const other = mode.endsWith('other');
+    const st = { paymentAccess: 'public', paid: true, protectedScript: protectedBuild.script };
+    const mock = mockApi(st);
+    let returned = false, offline = true;
+    const api = call => {
+      if (call.path.startsWith('/pay/status')) returned = true;
+      if (returned && call.path === '/me' && offline) return { offline: true };
+      return mock(call);
+    };
+    const { ctx, page, apiCalls } = await premiumGame(st, { protectedBuild, api,
+      init: mode === 'pwa' ? () => Object.defineProperty(navigator, 'standalone', { value: true }) : null });
+    await practiceOffer(page);
+    await Promise.all([page.waitForURL(/auth\.robokassa\.ru/), page.locator('[data-act="pay-buy"]').click()]);
+    st.refreshDead = early;
+    await page.goto(PAGE + '?InvId=777');
+    if (!early) {
+      await page.waitForFunction(() => payScreen?.pending && !payAction);
+      st.refreshDead = true;
+      await page.evaluate(() => { acctAccessExp = 0; });
+      await page.locator('[data-act="pay-restore"]').click();
+    }
+    await page.waitForFunction(() => !acct);
+    offline = false;
+    st.refreshDead = false;
+    if (mode !== 'waiting') st.ent = [{ product: 'premium' }];
+    if (other) st.accountId = 'other';
+    if (!await page.locator('.paywall [data-act="auth:vk"]').isVisible()) {
+      check('при истечении входа на возврате из кассы можно продолжить проверку (@acct-premium-paid-reauth)',
+        false, JSON.stringify({ mode, returned }));
+      await ctx.close();
+      continue;
+    }
+    await page.locator('[data-act="auth:vk"]').click();
+    if (mode !== 'pwa') {
+      await page.waitForURL(/id\.vk\.ru/);
+      await page.goto(PAGE + '#auth=SID_' + 'a'.repeat(30));
+    }
+    await page.waitForFunction(() => !!acct && !authWait && !syncBusy && !payAction);
+    const opened = !other && mode !== 'waiting';
+    if (opened) await page.waitForFunction(() => game.li === 22, null, { timeout: 1800 }).catch(() => {});
+    const state = await page.evaluate(() => ({ practice: !!level.practice && game.li === 22,
+      buy: !!ovCard.querySelector('[data-act="pay-buy"]'), retry: !!ovCard.querySelector('[data-act="pay-restore"]') }));
+    const receipts = await rbEvents(page, 'purchase_ok');
+    const statuses = apiCalls.filter(c => c.path === '/pay/status?inv=777').length;
+    check('после нового входа проверяется прежний счёт только его владельца (@acct-premium-paid-reauth)',
+      !state.buy && state.practice === opened && state.retry === (mode === 'waiting') && st.creates === 1
+        && statuses === Number(!early) + Number(!other) && receipts.length === +opened
+        && (!opened || (receipts[0].via === 'practice' && receipts[0].li === 23)),
+      JSON.stringify({ mode, state, statuses, receipts }));
+    await ctx.close();
+  }
+  for (const during of [false, true]) {
+    const st = { paymentAccess: 'public', ent: [{ product: 'premium' }], protectedScript: protectedBuild.script };
+    const delayed = delayedAccount(st);
+    const { ctx, page, apiCalls } = await premiumGame(st, { protectedBuild, api: delayed.api });
+    const other = await ctx.newPage();
+    await other.goto(PAGE);
+    await other.waitForFunction(() => premiumHas() && !syncBusy);
+    await page.evaluate(() => menuGo('levels', 'city'));
+    const practice = page.locator('[data-act="practice:22"]').first();
+    const gate = during && delayed.pause('/premium/levels/test');
+    if (during) {
+      await practice.click();
+      await gate.requested;
+    }
+    await other.evaluate(() => authLogout());
+    if (during) {
+      st.accountId = 'other';
+      await other.evaluate(async () => authClaimed('vk', await apiRaw('/auth/claim', 'POST', {})));
+      await other.waitForFunction(() => acct?.id === 'other' && !syncBusy);
+      gate.release();
+    } else await practice.click();
+    await page.waitForFunction(() => !acct, null, { timeout: 1500 }).catch(() => {});
+    const result = await page.evaluate(() => ({
+      user: authRead()?.acct.id || null, locked: levelLocked(22), message: ovCard.innerText.includes('Аккаунт изменился'),
+      launched: game.li === 22
+    }));
+    const loads = apiCalls.filter(c => c.path === '/premium/levels/test').length;
+    check('смена профиля обновляет экран до загрузки и во время неё (@acct-premium-stale-lesson)',
+      result.user === (during ? 'other' : null) && result.locked && result.message && !result.launched && loads === +during,
+      JSON.stringify({ during, loads, result }));
+    await ctx.close();
+  }
+  for (const pwa of [true, false]) for (const same of [true, false]) {
+    const st = { paymentAccess: 'public', protectedScript: protectedBuild.script };
+    const { ctx, page, apiCalls } = await premiumGame(st, { protectedBuild,
+      init: pwa ? () => Object.defineProperty(navigator, 'standalone', { value: true }) : null });
+    await practiceOffer(page);
+    await page.evaluate(() => { acctAccessExp = 0; });
+    st.refreshDead = true;
+    await page.locator('[data-act="pay-restore"]').click();
+    await page.waitForFunction(() => !acct);
+    st.refreshDead = false;
+    st.ent = [{ product: 'premium' }];
+    if (!same) st.accountId = 'other';
+    await page.locator('[data-act="auth:vk"]').click();
+    if (!pwa) {
+      await page.waitForURL(/id\.vk\.ru/);
+      await page.goto(PAGE + '#auth=SID_' + 'a'.repeat(30));
+    }
+    await page.waitForFunction(() => premiumHas() && !authWait && !syncBusy);
+    if (same) await page.waitForFunction(() => game.li === 22, null, { timeout: 1600 }).catch(() => {});
+    const state = await page.evaluate(() => ({ practice: !!level.practice && game.li === 22, wall: !!payScreen }));
+    const starts = (await rbEvents(page, 'level_start')).filter(e => e.li === 23).length;
+    const loads = apiCalls.filter(c => c.path === '/premium/levels/test').length;
+    check('после истечения входа практика возвращается только владельцу (@acct-premium-expired-intent)',
+      state.practice === same && !state.wall && starts === +same && loads === +same && !st.creates,
+      JSON.stringify({ same, pwa, state, starts, loads }));
+    await ctx.close();
+  }
+  for (const count of [1, 5, 10]) {
+    const { ctx, page } = await openGame({ auth, protectedBuild, api: mockApi({}) });
+    await finishFree(page, count);
+    if (count === 1) await page.evaluate(() => menuGo('main'));
+    await page.locator('[data-act="premium-info"]').waitFor();
+    const other = await ctx.newPage();
+    await other.goto(PAGE);
+    await practiceOffer(other);
+    await other.locator('[data-act="pay-close"]').click();
+    await page.bringToFront();
+    const removed = await page.locator('[data-act="premium-info"]').waitFor({ state: 'detached', timeout: 1200 })
+      .then(() => true, () => false);
+    const events = await premiumEvents(page);
+    const next = count === 1 ? 'play' : count === 5 ? 'next' : 'free-list';
+    await page.locator('[data-act="' + next + '"]').click();
+    const free = await page.evaluate(n => !payScreen && (n === 10 ? menu.scr === 'levels' : levelNumber(game.li) === n + 1), count);
+    check('отказ в соседней вкладке убирает приглашение, бесплатная игра продолжается (@acct-premium-dismiss-tab)',
+      removed && free && events.length === 1 && events[0].name === 'premium_prompt_view',
+      JSON.stringify({ count, removed, free, events }));
+    await ctx.close();
+  }
   const guest = await openGame({ auth, protectedBuild, api: mockApi({}), storage: { pz_grand: '1' } });
   const guestState = await guest.page.evaluate(() => {
     loadLevel(10);
@@ -1304,6 +1471,139 @@ for(const test of returnCases){
   await legacyReturnLogin(test,true,true);
 }
 
+for(const {li,key,legacy} of returnCases){
+  for(const mode of ['switch','offline','reset']){
+    const st={}, api=mockApi(st);
+    let offline=mode!=='switch';
+    const {ctx,page,apiCalls}=await openGame({auth:['vk'],api:c=>offline && c.path==='/progress'?{offline:true}:api(c)});
+    const old=await legacyPage(ctx,legacy);
+    async function login(tab,id){
+      st.accountId=id;
+      const start=apiCalls.length;
+      await tab.evaluate(async()=>authClaimed('vk',await apiRaw('/auth/claim','POST',{})));
+      await tab.waitForFunction(id=>acct?.id===id && !syncBusy,id);
+      const put=apiCalls.slice(start).find(c=>c.path==='/progress' && c.method==='PUT');
+      return {sent:put?.body.data.__novice_returns_v1?.[key],hasPut:!!put};
+    }
+    await page.evaluate(li=>{ openLevel(li,'pick'); game.restores=1; },li);
+    const initial=await login(old,'owner');
+    await page.waitForFunction(()=>game.returnOwner==='owner');
+    if(offline) await old.evaluate(()=>authLogout());
+    const finish=await page.evaluate(key=>{
+      const first=localStorage.getItem(PROG_KEY)===null;
+      win();
+      return {first,count:game.prog?.returns,pending:localStorage.getItem('pz_pending_'+key+':owner')};
+    },key);
+    if(!offline) await old.evaluate(()=>authLogout());
+    await old.close();
+    if(mode==='reset') await page.evaluate(()=>localStorage.removeItem(PROG_KEY));
+    await page.reload();
+    if(mode==='switch'){
+      const other=await login(page,'other');
+      const leaked=await page.evaluate(({li,key})=>!!progOf(LEVELS[li].name) || !!localStorage.getItem('pz_confirmed_'+key+':other'),{li,key});
+      check('после финиша чужой профиль не получает зачёт (@acct-parking-switch-after-win)',
+        other.hasPut && !other.sent && !leaked,JSON.stringify({key,finish,other,leaked}));
+      await page.evaluate(()=>authLogout());
+    }
+    offline=false;
+    const owner=await login(page,'owner');
+    const local=await page.evaluate(({li,key})=>({count:progOf(LEVELS[li].name)?.returns,
+      pending:localStorage.getItem('pz_pending_'+key+':owner'),confirmed:localStorage.getItem('pz_confirmed_'+key+':owner')}),{li,key});
+    const detail=JSON.stringify({key,finish,owner,local});
+    const recovered=finish.count===1 && finish.pending==='1' && owner.sent===1 && local.count===1 && !local.pending && local.confirmed==='1';
+    if(mode==='switch') check('первый вошедший получает свой зачёт (@acct-parking-switch-after-win)',recovered,detail);
+    else if(mode==='offline') check('первый зачёт переживает отказ обмена (@acct-parking-first-offline)',
+      initial.hasPut && finish.first && recovered,detail);
+    else check('сброс до первого обмена очищает резерв (@acct-parking-pending-reset)',
+      finish.pending==='1' && owner.hasPut && !owner.sent && !local.count && !local.pending && !local.confirmed,detail);
+    await ctx.close();
+  }
+}
+
+for(const resume of [false,true]){
+  const {ctx,page}=await openGame({auth:['vk'],api:mockApi({}),storage:LOGGED});
+  const click=act=>page.locator('#overlay [data-act="'+act+'"]:visible').first().click();
+  await page.waitForFunction(()=>acct && !syncBusy);
+  const id=await page.evaluate(()=>{ openLevel(PARALLEL_LEVEL,'pick'); return acct.id; });
+  await page.reload();
+  await page.waitForFunction(()=>acct && !syncBusy);
+  if(resume){
+    await click('play');
+    await page.evaluate(()=>doAct('mainmenu'));
+  }
+  await click('menu:profile');
+  await click('auth-logout');
+  await click('back');
+  await click('play');
+  const result=await page.evaluate(id=>{
+    game.restores=1;
+    win();
+    return {guest:!acct,li:game.li,count:game.prog?.returns,pending:localStorage.getItem('pz_pending_l1:'+id)};
+  },id);
+  await page.reload();
+  const guest=await page.evaluate(()=>progOf(LEVELS[PARALLEL_LEVEL].name)?.returns);
+  const finished=result.guest && result.li===0 && result.count===1;
+  const detail=JSON.stringify({result,guest});
+  if(resume) check('продолжение сохраняет владельца начатого заезда (@acct-parking-resume-owner)',
+    finished && result.pending==='1' && !guest,detail);
+  else check('после выхода до старта зачёт остаётся у гостя (@acct-parking-start-guest)',
+    finished && !result.pending && guest===1,detail);
+  await ctx.close();
+}
+
+for(const action of ['play','restart','resume']){
+  for(const switched of [false,true]){
+    const st={};
+    const {ctx,page,apiCalls}=await openGame({auth:['vk'],api:mockApi(st),storage:LOGGED});
+    const play=()=>page.locator('#overlay [data-act="play"]').click();
+    await page.waitForFunction(()=>acct && !syncBusy);
+    const id=await page.evaluate(()=>{ openLevel(PARALLEL_LEVEL,'pick'); return acct.id; });
+    await page.reload();
+    await page.waitForFunction(()=>acct && !syncBusy);
+    if(action!=='play') await play();
+    if(action==='resume') await page.evaluate(()=>doAct('mainmenu'));
+    const attempt=await page.evaluate(()=>game.attemptId);
+    const stale=action==='play' && !switched ? await legacyPage(ctx) : null;
+    if(stale) await stale.waitForFunction(()=>acct && !syncBusy);
+    const other=await legacyPage(ctx);
+    await other.waitForFunction(()=>acct && !syncBusy);
+    await other.evaluate(()=>authLogout());
+    if(switched){
+      st.accountId='other';
+      await other.evaluate(async()=>authClaimed('vk',await apiRaw('/auth/claim','POST',{})));
+      await other.waitForFunction(()=>acct?.id==='other' && !syncBusy);
+    }
+    await page.bringToFront();
+    await page.waitForFunction(id=>(authRead()?.acct.id || null)===id,switched?'other':null);
+    const start=apiCalls.length;
+    if(action==='restart') await page.keyboard.press('r');
+    else await play();
+    const result=await page.evaluate(async id=>{
+      const driving=!paused && !game.done && game.li===PARALLEL_LEVEL;
+      game.restores=1;
+      win();
+      await syncNow('test');
+      return {driving,attempt:game.attemptId,count:game.prog?.returns,
+        previous:localStorage.getItem('pz_pending_l1:'+id),next:localStorage.getItem('pz_pending_l1:other'),
+        guest:localStorage.getItem('pz_guest_l1'),stored:authRead()?.acct.id};
+    },id);
+    if(stale) await stale.evaluate(()=>syncNow('test'));
+    const puts=apiCalls.slice(start).filter(c=>c.path==='/progress').length;
+    await page.reload();
+    await page.waitForFunction(()=>!syncBusy);
+    const count=await page.evaluate(()=>progOf(LEVELS[PARALLEL_LEVEL].name)?.returns);
+    const finished=result.driving && result.attempt===attempt+(action==='restart'?1:0) &&
+      result.count===1 && result.stored===(switched?'other':undefined) && !puts;
+    const detail=JSON.stringify({switched,result,puts,count});
+    const fresh=finished && !result.previous && count===1 &&
+      (switched?result.next==='1' && !result.guest:result.guest==='1' && !result.next);
+    if(action==='play') check('первый старт учитывает смену игрока в другой вкладке (@acct-parking-start-other-tab)',fresh,detail);
+    else if(action==='restart') check('повтор по R учитывает нового игрока (@acct-parking-restart-other-tab)',fresh,detail);
+    else check('продолжение после выхода в другой вкладке сохраняет владельца (@acct-parking-resume-owner)',
+      finished && result.previous==='1' && !result.next && !result.guest && !count,detail);
+    await ctx.close();
+  }
+}
 
 async function premiumGame(st, options = {}) {
   const test = await openGame({ auth: ['vk', 'yandex'], premium: true, api: mockApi(st), storage: LOGGED, ...options });
