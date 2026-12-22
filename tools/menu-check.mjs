@@ -90,6 +90,80 @@ async function guard(code, fn) {
 const state = (p) => p.evaluate(() => ({ scr: menu.scr, from: menu.from, root: menu.root, menuCls: document.body.classList.contains('menu'),
   ov: ovEl.style.display !== 'none', lay: ovEl.className, paused, li: game.li, done: game.done }));
 
+await guard('app-novice-milestone', async () => {
+  const page = await open({width:1280,height:720});
+  const result = await page.evaluate(() => {
+    const totals = {1:0,5:0,10:0,repeat:0};
+    for(let mask=0;mask<1024;mask++){
+      const before = {};
+      for(let j=0;j<10;j++) if(mask & 1<<j) before[LEVELS[levelAt(j+1)].name]={n:1};
+      for(let j=0;j<10;j++){
+        const li=levelAt(j+1), bit=1<<j, after={...before,[LEVELS[li].name]:{n:1}};
+        const expected = mask & bit ? 0 : (mask|bit)===1023 ? 10 :
+          (mask&31)!==31 && ((mask|bit)&31)===31 ? 5 : mask===0 ? 1 : 0;
+        const actual=courseMilestone(li,before,after);
+        if(actual!==expected) return {mask,j,expected,actual};
+        if(actual) totals[actual]++;
+        if(mask&bit) totals.repeat++;
+      }
+    }
+    return totals;
+  });
+  check('порядок зачётов и совпадение рубежей (@app-novice-milestone)',
+    result[1]===10 && result[5]===155 && result[10]===10 && result.repeat===5120,JSON.stringify(result));
+});
+
+await guard('app-novice-real-finish',async()=>{
+  const page=await open({width:1280,height:720});
+  const result=await page.evaluate(()=>{
+    const finish=(n,auto=false)=>{
+      openLevel(levelAt(n),'pick');
+      if(auto) demo={};
+      win();
+      return game.milestone;
+    };
+    const seen=[finish(5,true),finish(5),finish(1),finish(2),finish(3),finish(4),finish(4)];
+    localStorage.clear();
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=()=>{throw new Error('full')};
+    try{ seen.push(finish(1)); }finally{ Storage.prototype.setItem=write; }
+    seen.push(finish(1));
+    return seen;
+  });
+  check('демонстрация, повтор и ошибка сохранения не вызывают предложение (@app-novice-real-finish)',
+    result.join() === '0,0,0,0,0,5,0,0,1', JSON.stringify(result));
+});
+
+await guard('app-novice-premium-quiet',async()=>{
+  const page=await browser.newPage({viewport:{width:1366,height:768},serviceWorkers:'block'});
+  await page.route('**/*',r=>r.request().isNavigationRequest()
+    ? r.fulfill({contentType:'text/html',path:path.join(ROOT,'index.html')}) : r.abort());
+  await page.addInitScript(()=>{ window.AUTH_PROVIDERS=['vk']; window.PREMIUM_WEB=true; });
+  await page.goto('https://game.test/play/');
+  const state=await page.evaluate(async()=>{
+    const info=()=>!!ovCard.querySelector('[data-act="premium-info"]');
+    const finish=n=>{ openLevel(levelAt(n),'pick'); win(); };
+    const seen=[info()];
+    finish(1); seen.push(info()); menuGo('main'); seen.push(info());
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    menuGo('settings'); menuGo('main'); seen.push(info());
+    for(const n of [2,3,4,5]) finish(n);
+    const five=ovCard.querySelector('[data-act="next"]')?.textContent;
+    seen.push(info()); finish(5); seen.push(info());
+    for(const n of [6,7,8,9,10]) finish(n);
+    const ten=ovCard.innerText;
+    seen.push(info()); doAct('premium-info');
+    return {seen,five,ten};
+  });
+  await page.goBack({timeout:2000}).catch(()=>{});
+  const back=await page.evaluate(()=>location.hostname==='game.test' && game.done && !!ovCard.querySelector('[data-act="again"]'));
+  if(back) await page.reload();
+  const after=back && await page.evaluate(()=>!ovCard.querySelector('[data-act="premium-info"]') && /Играть бесплатно/.test(ovCard.textContent));
+  check('приглашения не повторяются, «Назад» возвращает на финиш (@app-novice-premium-quiet)',
+    state.seen.join()==='false,false,true,false,true,false,true' && /Дальше бесплатно/.test(state.five)
+    && /10 бесплатных/.test(state.ten) && /Повторить бесплатно/.test(state.ten) && back && after, JSON.stringify({state,back,after}));
+});
+
 /* ---------- разделы и «Назад» ---------- */
 await guard('app-menu-sections', async () => {
   const p = await open({ width: 1280, height: 720 });

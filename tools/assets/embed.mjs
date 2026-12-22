@@ -76,10 +76,38 @@ function blockRange(html) {
   return a >= 0 && b > a ? [a, b + END.length] : null;
 }
 
-function mapFaces(mesh, transform) {
-  for (let model of Object.values(mesh.bodies || mesh.models)) {
-    for (; model; model = model.lod) model.f = model.f.map(transform);
+function eachModel(mesh, visit) {
+  for (let model of Object.values(mesh.bodies || mesh.models))
+    for (; model; model = model.lod) visit(model);
+}
+
+function packIndices(indices) {
+  const bytes = [];
+  for (const i of indices) {
+    if (!Number.isInteger(i) || i < 0 || i > 32767) throw new Error('недопустимый индекс модели');
+    if (i >= 128) bytes.push(128 | (i >> 8));
+    bytes.push(i & 255);
   }
+  return Buffer.from(bytes).toString('base64');
+}
+
+function unpackModel(model,data){
+  const read=s=>{
+    const bytes=atob(s), a=[];
+    for(let i=0;i<bytes.length;i++){
+      const b=bytes.charCodeAt(i);
+      a.push(b<128?b:((b&127)<<8)+bytes.charCodeAt(++i));
+    }
+    return a;
+  };
+  model.v=read(model.v).map(i=>data.values[i]);
+  const a=read(model.f), faces=[];
+  for(let i=0;i<a.length;){
+    const len=a[i++], style=a[i++], normal=a[i++];
+    faces.push([style,data.normals[normal],...a.slice(i,i+len)]);
+    i+=len;
+  }
+  model.f=faces;
 }
 
 function meshDigest(mesh) {
@@ -88,15 +116,20 @@ function meshDigest(mesh) {
 
 export function packMesh(source) {
   const mesh = structuredClone(source);
-  const styles = [];
-  mapFaces(mesh, face => {
-    // Заглушки сохраняют порядок ключей для побайтной сверки после распаковки.
-    const style = JSON.stringify({ ...face, i: 0, n: 0 });
-    let k = styles.indexOf(style);
-    if (k < 0) k = styles.push(style) - 1;
-    return [k, face.n, ...face.i];
+  const styles = [], values = [], normals = [];
+  const index = (list, value) => {
+    const k = list.indexOf(value);
+    return k < 0 ? list.push(value) - 1 : k;
+  };
+  eachModel(mesh, model => {
+    model.v = packIndices(model.v.map(value => index(values, value)));
+    model.f = packIndices(model.f.flatMap(face => {
+      // Заглушки сохраняют порядок ключей для побайтной сверки после распаковки.
+      const k = index(styles, JSON.stringify({ ...face, i: 0, n: 0 }));
+      return [face.i.length, k, index(normals, JSON.stringify(face.n)), ...face.i];
+    }));
   });
-  const text = JSON.stringify({ styles, mesh, sha256: meshDigest(source) });
+  const text = JSON.stringify({ styles, values, normals: normals.map(n => JSON.parse(n)), mesh, sha256: meshDigest(source) });
   verifiedMesh(text);
   return text;
 }
@@ -105,7 +138,10 @@ export function verifiedMesh(text) {
   const data = JSON.parse(text);
   if (!data.mesh) return data;
   const { mesh, styles, sha256 } = data;
-  mapFaces(mesh, ([k, n, ...i]) => ({ ...JSON.parse(styles[k]), i, n }));
+  eachModel(mesh, model => {
+    if (data.values) unpackModel(model, data);
+    model.f = model.f.map(([k, n, ...i]) => ({ ...JSON.parse(styles[k]), i, n }));
+  });
   if (meshDigest(mesh) !== sha256) throw new Error('не совпал отпечаток модели после распаковки');
   return mesh;
 }

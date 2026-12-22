@@ -961,6 +961,42 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 "use strict";
 /* ---------- canvas ---------- */
 const canvas = document.getElementById('view');
@@ -3382,11 +3418,32 @@ function carStyleImg(key, style){
   return key;
 }
 function readMesh(text){
+  function unpackModel(model,data){
+    const read=s=>{
+      const bytes=atob(s), a=[];
+      for(let i=0;i<bytes.length;i++){
+        const b=bytes.charCodeAt(i);
+        a.push(b<128?b:((b&127)<<8)+bytes.charCodeAt(++i));
+      }
+      return a;
+    };
+    model.v=read(model.v).map(i=>data.values[i]);
+    const a=read(model.f), faces=[];
+    for(let i=0;i<a.length;){
+      const len=a[i++], style=a[i++], normal=a[i++];
+      faces.push([style,data.normals[normal],...a.slice(i,i+len)]);
+      i+=len;
+    }
+    model.f=faces;
+  }
   const data=JSON.parse(text);
   if(!data.mesh) return data;
   const {mesh,styles}=data;
   for(let m of Object.values(mesh.bodies||mesh.models)){
-    for(;m;m=m.lod) m.f=m.f.map(([k,n,...i])=>({...JSON.parse(styles[k]),i,n}));
+    for(;m;m=m.lod){
+      if(data.values) unpackModel(m,data);
+      m.f=m.f.map(([k,n,...i])=>({...JSON.parse(styles[k]),i,n}));
+    }
   }
   return mesh;
 }
@@ -8915,6 +8972,7 @@ function noviceTick(){
 }
 function anLevelStart(via){
   const p=anLevel(game.li); p.via=via; p.brake_start=!!opt.brakeStart;
+  if(FREE_ORDER.includes(game.li)) p.replay=+progPassed(LEVELS[game.li].name);
   if(game.novice && !demo){
     game.noviceSteps=new Set();
     p.lesson_mode=game.lesson.mode;
@@ -9347,7 +9405,7 @@ function resetParkingContacts(){
 }
 function restartByPlayer(){
   restart();
-  if(game.novice) anLevelStart('again');
+  if(FREE_ORDER.includes(game.li)) anLevelStart('again');
 }
 function restart(){
   driveSteps=null;
@@ -9371,7 +9429,7 @@ function restart(){
   car.steer=0; car.vel=0; car.gear=0; car.sel='P'; selWarn=''; selWarnT=0;
   car.blink=null; syncBlinkDom(); car.roll=0;
   car.hand=false; syncHandDom();
-  game.t=0; game.hits=0; game.holdT=0; game.done=false; game.hitCd=0; game.flash=0; game.moved=false; game.initialGear='';
+  game.t=0; game.hits=0; game.holdT=0; game.done=false; game.milestone=0; game.hitCd=0; game.flash=0; game.moved=false; game.initialGear='';
   game.brakeHold=false;
   setParked(false);
   resetParkingContacts();
@@ -15063,8 +15121,8 @@ const AUTH_ON=AUTH_PROVIDERS.length>0;
 const AUTH_NAMES={vk:'VK ID', yandex:'Яндекс ID'};
 const AUTH_KEY='pz_auth';
 let acct=null, acctRefresh='', acctAccess='', acctAccessExp=0, acctNote='', acctBack='';
-let authWait=null, authRefreshing=null, authStarting=false;
-let acctPaymentAccess='closed';
+let authWait=null, authRefreshing=null, authStarting=null;
+let acctPaymentAccess='closed', authStored=false, profileRequest=0;
 function authRead(){
   try{ const a=JSON.parse(localStorage.getItem(AUTH_KEY)||'null');
     if(a && typeof a.refresh==='string' && a.acct && typeof a.acct.id==='string') return a; }catch(e){}
@@ -15076,9 +15134,18 @@ const AV_RE=/^https:\/\/(([a-z0-9-]+\.)+(userapi\.com|vkuserphoto\.ru)|avatars\.
 const AV_FAIL=new Set();
 function avOk(u){ return typeof u==='string' && u.length<=512 && AV_RE.test(u) ? u : null; }
 /* карточка из localStorage — чужая для кода: ссылку на фото проверяем так же, как ответ сервиса */
-if(AUTH_ON){ const a=authRead(); if(a){ acct=a.acct; acct.ent=Array.isArray(acct.ent)?acct.ent:[]; acct.avatar=avOk(acct.avatar); acctRefresh=a.refresh; } }
-function authSave(){
-  try{ localStorage.setItem(AUTH_KEY, JSON.stringify({refresh:acctRefresh, acct:acct})); }catch(e){}
+if(AUTH_ON){ const a=authRead(); if(a){ authStored=true; acct=a.acct; acct.ent=Array.isArray(acct.ent)?acct.ent:[]; acct.avatar=avOk(acct.avatar); acctRefresh=a.refresh; } }
+function authSave(rotated=false, profile=acct){
+  if(!rotated){
+    const stored=authRead();
+    if(stored?.acct.id===acct.id) acctRefresh=stored.refresh;
+  }
+  try{ localStorage.setItem(AUTH_KEY, JSON.stringify({refresh:acctRefresh, acct:profile})); authStored=true; }catch(e){}
+}
+function sameProfile(owner){
+  if(!owner || owner!==acct?.id) return false;
+  const stored=authRead();
+  return stored ? stored.acct.id===owner : !authStored;
 }
 function b64url(bytes){
   let s=''; for(let i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]);
@@ -15097,9 +15164,14 @@ async function apiRaw(path, method, body, opts){
 /* access просрочен или вот-вот истечёт — сначала refresh; 401 на запросе — один refresh и повтор */
 async function apiFetch(path, method, body, opts){
   opts=Object.assign({}, opts, {auth:true});
-  if((!acctAccess || Date.now()>acctAccessExp-60e3) && !(await authRefresh())) return { status:401, json:{error:'auth'} };
+  const current=()=> (!opts.action || payCurrent(opts.action)) && (!opts.owner || sameProfile(opts.owner));
+  if(!acctAccess || Date.now()>acctAccessExp-60e3){
+    if(!current() || !await authRefresh()) return {status:401, json:{error:'auth'}};
+  }
+  if(!current()) return {status:0};
+  if(opts.beforeSend) opts.beforeSend();
   let r=await apiRaw(path, method, body, opts);
-  if(r.status===401 && await authRefresh()) r=await apiRaw(path, method, body, opts);
+  if(r.status===401 && current() && await authRefresh() && current()) r=await apiRaw(path, method, body, opts);
   return r;
 }
 function jwtExp(t){
@@ -15126,16 +15198,19 @@ function policyNoteHTML(cls){
   return policyNew() ? '<p class="'+cls+' policynote">Фото в профиле берём из '+esc(AUTH_NAMES[acct.provider]||'аккаунта входа')
     +'. <a href="/privacy/" target="_blank" rel="noopener">Политика конфиденциальности</a> обновлена 7 октября.</p>' : '';
 }
-function authApply(j){
+function authTokens(j){
   acctAccess=j.access||''; acctAccessExp=jwtExp(acctAccess);
   if(j.refresh) acctRefresh=j.refresh;
+}
+function authApply(j){
+  authTokens(j);
   const a=j.account||{};
   acctPaymentAccess=a.payment_access||'closed';
   acct={ id:a.id, name:String(a.name||'').slice(0,64), avatar:avOk(a.avatar),
     provider: j.provider || (acct&&acct.provider) || (a.providers||[])[0] || '',
     ent: Array.isArray(j.entitlements) ? j.entitlements : (acct&&acct.ent)||[] };
   if(premiumAccount && (premiumAccount!==acct.id || !entitled(PAYWALL.product))) clearPremiumLevels();
-  authSave();
+  authSave(!!j.refresh);
 }
 /* Refresh ротируется, и вкладок может быть две: перед обменом берём самый свежий refresh из
    хранилища (его могла записать соседняя вкладка), а на 409 «уже обменян» — перечитываем ещё
@@ -15143,13 +15218,36 @@ function authApply(j){
    отозвал бы всю сессию как украденную */
 function authRefresh(){
   if(authRefreshing) return authRefreshing;
+  const owner=acct?.id;
+  if(!sameProfile(owner)) return Promise.resolve(false);
   authRefreshing=(async()=>{
     try{
       for(let k=0;k<2;k++){
+        if(!sameProfile(owner)) return false;
         const st=authRead(); if(st) acctRefresh=st.refresh;
         if(!acctRefresh) return false;
         const r=await apiRaw('/auth/refresh','POST',{refresh:acctRefresh});
-        if(r.status===200){ authApply(r.json); console.info('[auth] сессия продлена'); return true; }
+        if(!sameProfile(owner) || r.status===200 && r.json.account?.id!==owner) return false;
+        const latest=authRead();
+        if(latest && latest.refresh!==st?.refresh) continue;
+        if(r.status===200){
+          if(latest && rightsOf(st?.acct)!==rightsOf(latest.acct)){
+            /* Обмен уже состоялся. Сохраняем новый ключ, но права из соседней вкладки
+               перепроверяем на сервере без повторного запуска этого же обмена. */
+            authTokens(r.json);
+            authSave(true,latest.acct);
+            const me=await apiRaw('/me','GET',undefined,{auth:true});
+            if(me.status!==200 || !sameProfile(owner) || me.json.account?.id!==owner
+              || savedRights(owner)!==rightsOf(latest.acct)) return false;
+            authApply({...me.json,access:acctAccess});
+            acctRerender();
+          }else{
+            authApply(r.json);
+            if(k>0) acctRerender();
+          }
+          console.info('[auth] сессия продлена');
+          return true;
+        }
         if(r.status===409){ await new Promise(res=>setTimeout(res,300)); continue; }
         if(r.status===401){ console.warn('[auth] сессия не продлена: '+(r.json.error||r.status));
           authDrop('Сессия истекла. Войди снова — прогресс на этом устройстве на месте'); }
@@ -15161,10 +15259,14 @@ function authRefresh(){
   })();
   return authRefreshing;
 }
-function authDrop(msg){
+function authDrop(msg,keepStored=false){
+  profileRequest++;
   const was=!!acct;
+  payAction=null;
+  if(payScreen && was){ payScreen.intent=payIntent(-1,'settings'); paywallLi=-1; }
   acct=null; acctRefresh=''; acctAccess=''; acctAccessExp=0; acctPaymentAccess='closed';
-  try{ localStorage.removeItem(AUTH_KEY); }catch(e){}
+  authStored=false;
+  if(!keepStored) try{ localStorage.removeItem(AUTH_KEY); }catch(e){}
   if(was) anClear();
   clearPremiumLevels();
   if(msg){ acctNote=msg; toast(msg, 3.5); }
@@ -15175,18 +15277,22 @@ function authDrop(msg){
    и nonce после возврата не нашёлся бы. Там вход идёт во вкладке, игра опрашивает сервер */
 function authMode(){ return (anFramed() || anPlatform()==='pwa') ? 'poll' : 'redirect'; }
 async function authStart(provider){
-  if(!AUTH_ON || AUTH_PROVIDERS.indexOf(provider)<0 || authWait || authStarting) return;
+  if(!AUTH_ON || AUTH_PROVIDERS.indexOf(provider)<0 || authWait || authStarting?.view===premiumOpenSeq) return;
   /* между нажатием и уходом на страницу провайдера идёт запрос к сервису: без блокировки второе
      нажатие начинало второй вход, а игрок не видел, что первое сработало */
-  authStarting=true;
+  const back=ovSnap(), backOpen=ovEl.style.display!=='none';
+  const attempt={view:premiumOpenSeq};
+  authStarting=attempt;
   ovCard.querySelectorAll('button.oauth').forEach(b=>{ b.disabled=true;
     if(b.dataset.act==='auth:'+provider) b.classList.add('busy'); });
   const nonce=b64url(crypto.getRandomValues(new Uint8Array(32)));
   const mode=authMode();
-  const back=ovSnap(), backOpen=ovEl.style.display!=='none';
   /* куда вернуть после входа: на пейволл уровня или во вкладку «Премиум» — там игрок и начинал вход */
-  const ret={li:game.li, pay:ovCard.querySelector('.paywall') ? paywallLi : -1, prem:menu.scr==='settings' && menu.tab==='premium'};
-  try{ sessionStorage.setItem('pz_nonce', nonce); sessionStorage.setItem('pz_ret', JSON.stringify(ret)); }catch(e){}
+  const ret={li:game.li,payScreen:payScreen?.intent,prem:menu.scr==='settings' && menu.tab==='premium'};
+  if(ret.prem){
+    ret.promo=$('promoInput')?.value.trim()||'';
+    savePromo(ret.promo);
+  }
   acctNote='';
   track('auth_start', {provider:provider, mode:mode});
   console.info('[auth] вход: '+provider+', режим '+mode);
@@ -15197,15 +15303,20 @@ async function authStart(provider){
   let r;
   try{ r=await apiRaw('/auth/start','POST',{provider:provider, mode:mode, nonce:nonce}); }
   catch(e){ r={status:0, json:{}}; }
-  authStarting=false;
+  if(authStarting===attempt) authStarting=null;
+  if(attempt.view!==premiumOpenSeq){ if(win) win.close(); return; }
   if(r.status!==200 || !r.json.authUrl){
     if(win) try{ win.close(); }catch(e){}
     authFail(provider, r.status===429 ? 'rate' : r.status===0 ? 'net' : 'start');
     return; }
-  if(mode==='redirect'){ location.assign(r.json.authUrl); return; }
+  if(mode==='redirect'){
+    try{ sessionStorage.setItem('pz_nonce', nonce); sessionStorage.setItem('pz_ret', JSON.stringify(ret)); }catch(e){}
+    location.assign(r.json.authUrl);
+    return;
+  }
   if(win){ try{ win.location.href=r.json.authUrl; }catch(e){ win=null; } }
   authWait={ provider:provider, sid:r.json.sid, nonce:nonce, url:r.json.authUrl, win:win, t0:Date.now(),
-    timer:0, back:back, backOpen:backOpen };
+    timer:0, back:back, backOpen:backOpen, ret };
   showOv(authWaitHTML());
   authPollTick();
 }
@@ -15227,7 +15338,7 @@ async function authPollTick(){
   if(r.status===0 || (r.status===200 && r.json.status==='pending')){ w.timer=setTimeout(authPollTick, r.status?2000:3000); return; }
   authWaitEnd();
   if(w.win) try{ w.win.close(); }catch(e){}
-  authClaimed(w.provider, r);
+  if(authClaimed(w.provider, r) && w.ret.prem) authResumePremium(w.ret,w.ret.payScreen);
 }
 function authWaitEnd(){
   const w=authWait; if(!w) return;
@@ -15246,7 +15357,10 @@ document.addEventListener('visibilitychange', ()=>{
 function authClaimed(provider, r){
   const j=r.json||{};
   if(r.status===200 && j.status==='ok' && j.account && j.account.id){
-    if(!acct && !authRead()) claimGuestReturns(j.account.id);
+    if(!acct && !authRead()){
+      claimGuestReturns(j.account.id);
+      transferPrompt(j.account.id);
+    }
     authApply(j);
     /* вход — согласие с текущей редакцией (ссылка под кнопками входа): строка об обновлении ему не нужна */
     policySeen();
@@ -15257,8 +15371,6 @@ function authClaimed(provider, r){
     toast('Вход выполнен: '+acct.name, 3);
     acctRerender();
     syncNow('login');
-    /* вход окном (poll): код, введённый гостем, ждёт в поле — применить его, не заставляя жать второй раз */
-    if(promoCode && premiumOn() && menu.scr==='settings' && menu.tab==='premium') promoRedeem(promoCode);
     return true;
   }
   authFail(provider, j.status==='failed' ? (j.reason||'provider')
@@ -15298,21 +15410,37 @@ async function authDelete(){
   acctNote='Аккаунт удалён. Прогресс на этом устройстве остался.';
   menuGo('profile', null, (acctBack && acctBack.from) || 'main');
 }
-async function authMe(){
+function rightsOf(profile){ return JSON.stringify(profile?.ent||[]); }
+function savedRights(owner){
+  const stored=authRead()?.acct;
+  if(stored && stored.id===owner) return rightsOf(stored);
+}
+async function authMe(render=true, action=null, recheck=false){
+  const request=++profileRequest, owner=acct?.id, rights=savedRights(owner);
   let r;
-  try{ r=await apiFetch('/me','GET'); }catch(e){ return; }
-  if(r.status!==200 || !acct || r.json.account?.id!==acct.id) return;
+  try{ r=await apiFetch('/me','GET',undefined,{action,owner}); }catch(e){ return; }
+  if(request!==profileRequest || (action && !payCurrent(action))){
+    if(AN_DEBUG) console.info('[premium] пропущен устаревший профиль');
+    return;
+  }
+  if(r.status!==200 || !sameProfile(owner) || r.json.account?.id!==owner) return;
+  if(rights!==savedRights(owner)){
+    if(AN_DEBUG) console.info('[premium] права изменились во время проверки');
+    if(!recheck) return authMe(render,action,true);
+    return;
+  }
   acctPaymentAccess=r.json.account.payment_access||'closed';
   acct.name=String(r.json.account.name||'').slice(0,64);
   acct.avatar=avOk(r.json.account.avatar);
   acct.ent=Array.isArray(r.json.entitlements)?r.json.entitlements:[];
   if(premiumAccount && !entitled(PAYWALL.product)) clearPremiumLevels();
   authSave();
-  acctRerender();
+  if(render) acctRerender();
+  return true;
 }
 /* Возврат с редиректа: #auth=<sid>. Hash снимается до любого ожидания — sid без nonce
    бесполезен, но в адресной строке и в аналитике ему делать нечего */
-async function authBoot(){
+async function authBoot(initialView){
   if(!AUTH_ON) return;
   const m=/^#auth=([A-Za-z0-9_-]{20,})$/.exec(location.hash);
   if(!m){ if(acct){ syncNow('boot'); await authMe(); } return; }
@@ -15324,13 +15452,26 @@ async function authBoot(){
   let r;
   try{ r=await apiRaw('/auth/claim','POST',{sid:m[1], nonce:nonce}); }catch(e){ r={status:0, json:{}}; }
   const ok=authClaimed(r.json.provider||'?', r);
-  /* уровень, с которого уходили на вход: грузится за стартовым экраном, «Поехали» продолжит его */
-  if(ok && ret && ret.li>0 && ret.li<LEVELS.length && !levelLocked(ret.li)){
+  if(!ok || premiumOpenSeq!==initialView) return;
+  const intent=ret?.payScreen || (Number.isInteger(ret?.pay) && ret.pay>=0 ? {li:ret.pay} : null);
+  if(intent || ret?.prem) authResumePremium(ret,intent);
+  else if(ret && ret.li>0 && ret.li<LEVELS.length && !levelLocked(ret.li)){
     if(PREMIUM_META[ret.li]) openLevel(ret.li,'auth');
-    else { loadLevel(ret.li); menuGo('main'); } }
-  /* вход начинали с пейволла или вкладки «Премиум» — туда и возвращаем; отложенный промокод применяется сразу */
-  if(ok && ret && ret.pay>=0 && ret.pay<LEVELS.length){ if(levelLocked(ret.pay)) paywallShow(ret.pay,'login'); else openLevel(ret.pay,'login'); }
-  else if(ok && ((ret && ret.prem) || promoCode) && premiumOn()){ menuGo('settings','premium','main'); if(promoCode) promoRedeem(promoCode); }
+    else { loadLevel(ret.li); menuGo('main'); }
+  }
+}
+function authResumePremium(ret,intent){
+  if(intent && premiumHas()){
+    savePromo('');
+    payUnlocked(payIntent(intent.li,intent.via||'login',intent.mode),'login');
+    return;
+  }
+  if(ret.prem && !premiumOn()) return;
+  if(intent) paywallShow(intent.li,intent.via||'login',intent.mode,intent.prompt,true);
+  if(!ret.prem) return;
+  menuGo('settings','premium',payScreen?'payScreen':'main');
+  /* Код применяем без второго нажатия только для этого входа. Черновик переживает отмену. */
+  if(ret.promo && ret.promo===promoCode && !premiumHas()) promoRedeem(ret.promo);
 }
 
 /* синк прогресса: слияние делает сервер (server/account.py merge), клиент отдаёт свой
@@ -15412,9 +15553,15 @@ function acctDeleteHTML(){
 /* открытый экран показывает состояние входа — перерисовать его, если он сейчас на экране */
 function acctRerender(){
   if(ovEl.style.display==='none' || authWait) return;
+  if(activePrompt && (activePrompt.key!==promptKey() || !promptAllowed())){
+    activePrompt=null;
+    if(game.done && !menu.scr && !payScreen){ doAct('resume'); return; }
+  }
   if(menu.scr) menuGo(menu.scr, menu.tab, menu.from);
-  else if(ovCard.querySelector('.paywall')){
-    if(paywallLi>=0 && !levelLocked(paywallLi)) openLevel(paywallLi,'unlock'); else showOv(acctNoteHTML()+paywallHTML(paywallLi)); }
+  else if(payScreen){
+    if(!payAction && premiumHas()) payUnlocked(payScreen.intent,'unlock');
+    else if(!payAction) payRender();
+  }
   else {
     /* итоги уровня целиком не перерисовываются (их держит game.done) — меняется только слот входа */
     const slot=ovCard.querySelector('.acctslot');
@@ -15425,7 +15572,7 @@ function acctRerender(){
 }
 
 /* ---------- пейволл ---------- */
-/* Премиум (#335, владелец 11.10.2026): уровни 11–32 — 149 ₽ навсегда, купить можно только с аккаунтом, промокод в
+/* Премиум (#335, владелец 11.10.2026): уровни с 11-го — 149 ₽ навсегда, купить можно только с аккаунтом, промокод в
    настройках — для раздач в соцсетях. Совет ECC: замок — только на сайте (web/pwa, не во фрейме): в Яндекс Играх,
    VK и Telegram своя оплата запрещена, а входа в ЯИ нет. Включается флагом PAY_ON после активации магазина
    Robokassa и пробной покупки владельцем. До запуска форму видит только аккаунт с серверным допуском owner.
@@ -15466,12 +15613,12 @@ async function openPremiumLevel(i,via,mode,request){
   const who=acct?.id;
   let r;
   try{ r=await apiFetch('/premium/levels/'+window.BUILD,'GET'); }catch(e){ r={status:0,json:{}}; }
-  if(request!==premiumOpenSeq || !who || acct?.id!==who) return;
+  if(request!==premiumOpenSeq || !sameProfile(who)) return;
   if(r.status===403){
     acct.ent=acct.ent.filter(e=>e.product!==PAYWALL.product);
     clearPremiumLevels();
     authSave();
-    paywallShow(i,via);
+    paywallShow(i,via,mode);
     return;
   }
   if(r.status!==200 || typeof r.json.script!=='string'){
@@ -15487,7 +15634,7 @@ async function openPremiumLevel(i,via,mode,request){
     toast('Не удалось загрузить уровень. Обнови страницу и попробуй снова.',4);
     return;
   }
-  if(levelLocked(i)){ paywallShow(i,via); return; }
+  if(levelLocked(i)){ paywallShow(i,via,mode); return; }
   startLevel(i,via,mode);
 }
 /* кто прошёл уровень после 10-го до замка, сохраняет доступ (совет ECC). Решение принимается один раз на устройство —
@@ -15518,106 +15665,374 @@ function levelLocked(i){
   if(Array.isArray(window.PAYWALL_FORCE)) return window.PAYWALL_FORCE.indexOf(i)>=0 && !entitled(PAYWALL.product);
   return i>=PAYWALL.from && premiumOn() && !premiumHas();
 }
-function paywallHTML(i){
-  const l=LEVELS[i]||{}, nm=String(l.name||'').split('· ')[1]||l.name||'';
-  let s='<div class="paywall"><p class="pkick">Премиум</p><h1>'+esc(nm)+'</h1>'
-    +'<p>Уровни 11–32 — габариты, площадка, город, практика и экзамен — открывает Премиум: '
-    +'<b style="white-space:nowrap">'+PAY.price+' навсегда</b>.</p>'
-    /* про привязку к аккаунту — одна строка: гость читал её дважды, над кнопками входа и в их подписи */
-    +(acct ? '<p class="sd">Покупка привязана к аккаунту и откроется на любом устройстве.</p>' : '')
-    +(window.PREMIUM_WEB ? '<p class="sd">Проходил платные уровни до запуска? <a href="mailto:eeper03@mail.ru">Напиши в поддержку</a>.</p>' : '')+'</div>';
-  const lead=PAY_ON || window.PREMIUM_WEB || window.PREMIUM_FORCE
-    ? 'Чтобы купить, войди — покупка привяжется к аккаунту и откроется на любом устройстве.'
-    : 'Войди, чтобы проверить доступ к Премиуму.';
-  if(!acct) return s+(AUTH_ON ? acctBtnsHTML(lead) : '')
-    +'<div class="acts"><button data-act="promo-open" class="ghost">Есть промокод</button>'
-    +'<button data-act="pick" class="ghost">Выбрать другой уровень</button></div>';
-  return s+'<div class="acts">'+(canBuyPremium() ? '<button data-act="pay-buy">Купить за '+PAY.price+'</button>' : '')
-    +'<button data-act="promo-open" class="ghost">Есть промокод</button>'
-    +'<button data-act="pay-restore" class="ghost">Восстановить покупку</button>'
-    +'<button data-act="pick" class="ghost">Выбрать другой уровень</button></div>';
+function promptKey(id=acct?.id){ return 'pz_premium_'+(id||'guest'); }
+function promptState(){
+  try{ return localStorage.getItem(promptKey())||''; }catch(e){ return 'off'; }
 }
-function paywallShow(i, via){
-  paywallLi=i;
-  console.info('[pay] уровень '+(i+1)+' закрыт — пейволл');
-  track('paywall_view', Object.assign(anLevel(i), {via:via, account:acct?1:0}));
-  showOv(paywallHTML(i));
+function setPrompt(value){
+  try{ localStorage.setItem(promptKey(),value); return true; }catch(e){ return false; }
+}
+let activePrompt=null, promptObserver=null, firstMenuDue=false;
+function promptAllowed(){
+  return !window.PREMIUM_PROMPTS_OFF && premiumOn() && !premiumHas() && (!acct || canBuyPremium())
+    && !promoCode && !payScreen && !authStarting && !authWait && promptState()!=='off';
+}
+function transferPrompt(id){
+  try{
+    const guest=localStorage.getItem(promptKey(null)), current=localStorage.getItem(promptKey(id));
+    if(guest==='off' || guest && !current) localStorage.setItem(promptKey(id),guest);
+    localStorage.removeItem(promptKey(null));
+  }catch(e){}
+}
+function noteMilestone(n){
+  activePrompt=null;
+  if(!n) return;
+  firstMenuDue=n===1;
+  if(!promptAllowed()) return;
+  const previous=promptState();
+  if(n===1){
+    if(!previous) setPrompt('first');
+  }else if(previous!=='10' && previous!==String(n) && setPrompt(String(n))){
+    activePrompt={source:n===5?'result_five':'result_ten',key:promptKey()};
+  }
+}
+function menuPrompt(){
+  if(!promptAllowed() || location.hash.startsWith('#auth=') || /[?&]InvId=/i.test(location.search)) return '';
+  if(promptState()==='first' && noviceLeft()){
+    if(activePrompt?.source!=='menu_first' || activePrompt.key!==promptKey()) activePrompt={source:'menu_first',key:promptKey()};
+    firstMenuDue=true;
+  }
+  if(activePrompt?.source!=='menu_first' || activePrompt.key!==promptKey()) return '';
+  return '<div class="course-card" data-prompt="menu_first">'
+    +'<button data-act="premium-info"><b>Город и экзамен</b><span>'+PAY.price+' навсегда · Что входит</span></button>'
+    +'<button class="linkbtn" data-act="premium-hide">Скрыть</button></div>';
+}
+function recordPrompt(){
+  if(document.hidden || (MOB && innerHeight>innerWidth) || ovEl.style.display==='none') return;
+  if(firstMenuDue && menu.scr==='main'){
+    firstMenuDue=false;
+    track('premium_menu_open',{prompt:'menu_first'});
+  }
+  const target=ovCard.querySelector('[data-prompt]');
+  if(!activePrompt || activePrompt.viewed || !target) return;
+  const r=target.getBoundingClientRect();
+  if(r.height && r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth){
+    if(activePrompt.source==='menu_first') setPrompt('seen');
+    activePrompt.viewed=true;
+    track('premium_prompt_view',{prompt:activePrompt.source});
+    promptObserver?.disconnect();
+  }
+}
+function promptRender(){
+  promptObserver?.disconnect();
+  const target=ovCard.querySelector('[data-prompt]');
+  if(target || firstMenuDue) requestAnimationFrame(recordPrompt);
+  if(!target){ activePrompt=null; return; }
+  if(activePrompt && !activePrompt.viewed && window.IntersectionObserver){
+    promptObserver=new IntersectionObserver(recordPrompt);
+    promptObserver.observe(target);
+  }
+}
+document.addEventListener('visibilitychange',recordPrompt);
+function promptAct(hide){
+  if(!activePrompt || !promptAllowed()) return;
+  const prompt=activePrompt.source;
+  recordPrompt();
+  activePrompt=null;
+  if(hide){
+    setPrompt('off');
+    track('premium_prompt_dismiss',{prompt});
+    menuGo('main');
+  }else{
+    track('premium_prompt_click',{prompt});
+    paywallShow(-1,'prompt',null,prompt);
+  }
+}
+function lockedPrice(i){ return levelLocked(i)?' · '+PAY.price:''; }
+function courseSize(){ return LEVELS.filter(l=>!l.custom).length; }
+function premiumTerms(){
+  return 'Уровни '+(PAYWALL.from+1)+'–'+courseSize()+' включают площадку, город, пробку и экзамен. <b>'+PAY.price+' навсегда</b>.';
+}
+let payScreen=null, payAction=null, closingHistory=false;
+function payHistory(){
+  if(!closingHistory && paySite() && !history.state?.premium) try{ history.pushState({premium:true},''); }catch(e){}
+}
+function payIntent(i,via,mode,prompt){
+  const li=Number.isInteger(i) && i>=PAYWALL.from && i<LEVELS.length && !LEVELS[i].custom ? i : -1;
+  return {li,via,mode:mode==='practice'?'practice':'learn',prompt};
+}
+function payProps(intent=payScreen?.intent){
+  const p=intent?.li>=0 ? anLevel(intent.li) : {};
+  p.via=intent?.via||'settings';
+  if(intent?.prompt) p.prompt=intent.prompt;
+  return p;
+}
+function payButtons(){
+  if(!acct || premiumHas()) return '';
+  const buy=canBuyPremium() && !payScreen?.pending ? '<button data-act="pay-buy">Купить за '+PAY.price+'</button>' : '';
+  return buy+'<button data-act="pay-restore" class="ghost">Восстановить покупку</button>';
+}
+function paywallHTML(i){
+  const nm=LEVELS[i]?.name.split('· ')[1]||'Город и экзамен';
+  const lead=PAY_ON || window.PREMIUM_WEB || window.PREMIUM_FORCE
+    ? 'Чтобы купить, войди. Доступ сохранится на всех устройствах с этим аккаунтом.'
+    : 'Войди, чтобы проверить доступ к Премиуму.';
+  return '<div class="paywall"><button class="ghost closepay" data-act="pay-close" aria-label="Закрыть">×</button>'
+    +'<div class="pkick">Премиум</div><h1>'+esc(nm)+'</h1><p>'+premiumTerms()+'</p>'
+    +(acct?'<p class="sd">Покупка действует на всех устройствах с этим аккаунтом.</p>':'')
+    +acctNoteHTML()
+    +(!acct && AUTH_ON ? acctBtnsHTML(lead) : '')
+    +'<div class="acts">'+payButtons()
+    +'<button data-act="pay-free" class="ghost">Играть бесплатно</button></div>'
+    +'<div class="paylinks"><button data-act="promo-open" class="linkbtn">Есть промокод</button>'
+    +(window.PREMIUM_WEB ? '<a href="mailto:eeper03@mail.ru">Написать в поддержку</a>':'')+'</div></div>';
+}
+function payRender(){
+  showOv(paywallHTML(paywallLi));
+  ovEl.scrollTop=0;
+  if(!MOB) ovCard.querySelector('.closepay').focus({preventScroll:true});
+}
+function paywallShow(i,via,mode,prompt,resumed=false){
+  if(payScreen) return;
+  const intent=payIntent(i,via,mode,prompt);
+  paywallLi=intent.li;
+  payScreen={intent,back:resumed?null:ovSnap()};
+  if(!resumed) track('paywall_view',{...payProps(),account:acct?1:0});
+  if(AN_DEBUG) console.info('[premium] открыто',payProps());
+  payHistory();
+  payRender();
+}
+function payLeave(reason){
+  if(reason && payScreen){
+    track('paywall_close',{...payProps(),reason});
+    setPrompt('off');
+  }
+  payAction=null;
+  payScreen=null;
+  paywallLi=-1;
+  if(!closingHistory && history.state?.premium){
+    closingHistory=true;
+    history.back();
+  }
+}
+function payClose(reason){
+  if(!payScreen) return;
+  const back=payScreen.back, resumeFive=payScreen.intent.prompt==='result_five';
+  payLeave(reason);
+  if(reason==='free' && resumeFive && !game.done) menuGo('main');
+  else if(reason==='free' && !resumeFive) menuGo('levels','start',game.done?'done':menu.root==='main'?'main':'pause');
+  else if(back?.scr) ovRestore(back);
+  else if(game.done){
+    doAct('resume');
+    if(!MOB) ovCard.querySelector('[data-act="free-list"],[data-act="next"]')?.focus();
+  }
+  else menuGo(menu.root==='main'?'main':'pause');
+}
+window.addEventListener('popstate',()=>{
+  /* История возвращается асинхронно. Следующий выбор мог уже открыть другой уровень. */
+  if(closingHistory){
+    closingHistory=false;
+    if(payScreen) payHistory();
+    return;
+  }
+  if(payScreen && !history.state?.premium){
+    if(authWait) authWaitEnd();
+    payClose('back');
+  }
+});
+function payUnlocked(intent,via){
+  acctNote='';
+  if(payScreen) payLeave();
+  if(intent?.li>=0){
+    menuGo('main');
+    openLevel(intent.li,via,intent.mode);
+  }else if(menu.scr==='settings') menuGo('settings','premium',menu.from);
+  else if(game.done && !menu.root) doAct('resume');
+  else menuGo('main');
+}
+function payLock(){
+  const controls=ovCard.querySelectorAll('[data-act="pay-buy"],[data-act="pay-restore"],[data-act="promo-go"],[data-act="promo-open"]');
+  for(const button of controls){
+    button.disabled=true;
+    if(button.dataset.act===payAction?.act){
+      button.setAttribute('aria-busy','true');
+      button.textContent=payAction.act==='pay-buy'?'Открываю оплату…':'Проверяю доступ…';
+    }
+  }
+}
+function beginPayment(act){
+  payAction={act,owner:acct.id,intent:payScreen?.intent || payIntent(-1,'settings')};
+  if(AN_DEBUG) console.info('[premium] начало проверки',act);
+  payLock();
+  return payAction;
+}
+function payCurrent(action){
+  if(!action || payAction!==action) return false;
+  if(sameProfile(action.owner)){
+    if(action.act!=='pay-buy' || !entitled(PAYWALL.product)) return true;
+    payAction=null;
+    payUnlocked(action.intent,'restore');
+    return false;
+  }
+  payAction=null;
+  if(action.owner===acct?.id) authDrop('Аккаунт изменился в другой вкладке. Обнови страницу.',true);
+  else acctRerender();
+  return false;
+}
+function payError(message){
+  payAction=null;
+  acctNote=message;
+  if(payScreen) payRender();
+  else if(menu.scr) menuGo(menu.scr,menu.tab,menu.from);
+}
+async function checkPurchase(action,conflict=false){
+  const ok=await authMe(false,action);
+  if(!payCurrent(action)) return;
+  payAction=null;
+  if(ok && entitled(PAYWALL.product)) payUnlocked(action.intent,'restore');
+  else payError(!ok?'Нет связи. Проверь покупку ещё раз.':conflict||payScreen?.pending?
+    'Оплата пока не подтверждена. Проверь покупку через минуту.':'Покупка на этом аккаунте не найдена.');
+}
+async function payRestore(){
+  if(!acct || payAction || promoBusy) return;
+  const action=beginPayment('pay-restore');
+  if(!payCurrent(action)) return;
+  track('purchase_restore',{product:PAYWALL.product,...payProps()});
+  await checkPurchase(action);
 }
 async function payStart(product){
-  if(!acct){ showOv(paywallHTML(paywallLi)); return; }
-  const allowed=canBuyPremium();
-  if(AN_DEBUG) console.info('[FIX:335] покупка', {product:product, access:acctPaymentAccess, protected:!!window.PREMIUM_WEB, allowed:allowed});
-  if(!allowed) return;
-  track('purchase_start', {product:product, li:paywallLi+1});
+  if(payAction || promoBusy || payScreen?.pending || !canBuyPremium() || product!==PAYWALL.product || entitled(product)) return;
+  const action=beginPayment('pay-buy');
+  if(!payCurrent(action)) return;
+  const beforeSend=()=>track('purchase_start',{product,...payProps(action.intent)});
   let r;
-  try{ r=await apiFetch('/pay/create','POST',{product:product}); }catch(e){ r={status:0, json:{}}; }
-  if(r.status===409){ await authMe(); if(paywallLi>=0 && !levelLocked(paywallLi)) openLevel(paywallLi,'restore'); return; }
-  if(r.status!==200 || !r.json.url){
-    console.warn('[pay] платёж не создан: '+r.status+' '+((r.json&&r.json.error)||''));
-    acctNote = r.status===403 || r.status===503 ? 'Оплата сейчас недоступна — попробуй позже.' : 'Не получилось начать оплату: нет связи с сервером.';
-    showOv(acctNoteHTML()+paywallHTML(paywallLi)); return; }
-  console.info('[pay] платёж '+r.json.inv+(r.json.test?' (тест)':'')+' — на форму оплаты');
-  try{ sessionStorage.setItem('pz_pay', JSON.stringify({inv:r.json.inv, li:paywallLi})); }catch(e){}
+  try{ r=await apiFetch('/pay/create','POST',{product},{action,beforeSend}); }catch(e){ r={status:0}; }
+  if(!payCurrent(action)) return;
+  const stored=savedRights(action.owner);
+  if(r.status===409 || (stored && stored!==rightsOf(acct))){
+    await checkPurchase(action,true);
+    return;
+  }
+  if(r.status!==200 || !r.json?.url){
+    console.warn('[pay] платёж не создан',r.status);
+    payError(r.status===403 || r.status===503 ? 'Оплата сейчас недоступна. Попробуй позже.' : 'Нет связи. Попробуй ещё раз.');
+    return;
+  }
+  const ret={inv:r.json.inv,owner:action.owner,...action.intent};
+  try{ sessionStorage.setItem('pz_pay',JSON.stringify(ret)); }catch(e){}
+  if(AN_DEBUG) console.info('[pay] переход к оплате',payProps());
   location.assign(r.json.url);
 }
-/* возврат с формы оплаты: Robokassa ведёт на /play/ и дописывает InvId (и на успех, и на отказ — адрес один).
-   Доступ выдаёт вебхук сервиса, а не этот возврат: ждём, пока платёж станет оплаченным, и берём /me */
-let payBooting=false;
-async function payBoot(){
-  const m=/[?&]InvId=(\d+)/i.exec(location.search);
-  if(!m) return;
-  payBooting=true;
-  let ret=null;
-  try{ ret=JSON.parse(sessionStorage.getItem('pz_pay')||'null'); sessionStorage.removeItem('pz_pay'); }catch(e){}
-  try{ history.replaceState(null, '', location.pathname); }catch(e){}
-  if(!acct) return;
-  showOv('<h1>Проверяю оплату…</h1><p>Обычно это несколько секунд.</p>');
-  for(let k=0;k<12;k++){
-    let r; try{ r=await apiFetch('/pay/status?inv='+m[1],'GET'); }catch(e){ r={status:0, json:{}}; }
-    if(r.status===200 && r.json.status==='paid') break;
-    await new Promise(res=>setTimeout(res, 2000));
+window.addEventListener('pageshow',e=>{
+  if(e.persisted && payAction){
+    payAction=null;
+    acctRerender();
   }
-  await authMe();
-  const li = ret && ret.li>=0 ? ret.li : -1;
-  if(entitled(PAYWALL.product)){
-    track('purchase_ok', {product:PAYWALL.product});
-    console.info('[pay] премиум открыт');
-    toast('Премиум открыт: все уровни доступны', 5);
-    if(li>=0) openLevel(li,'purchase'); else menuGo('main');
-    return; }
-  console.warn('[pay] оплата не подтвердилась, платёж '+m[1]);
-  acctNote='Оплата не подтвердилась. Если деньги списались, нажми «Восстановить покупку» через минуту.';
-  paywallLi = li>=0 ? li : PAYWALL.from;
-  showOv(acctNoteHTML()+paywallHTML(paywallLi));
+});
+/* Страница возврата общая для успеха и отмены. Нужны подтверждения счёта и права. */
+function takePaymentReturn(){
+  const inv=/[?&]InvId=(\d+)(?:&|$)/i.exec(location.search)?.[1];
+  if(!inv) return;
+  try{ history.replaceState(history.state,'',location.pathname+location.hash); }catch(e){}
+  let ret;
+  try{ ret=JSON.parse(sessionStorage.getItem('pz_pay')); sessionStorage.removeItem('pz_pay'); }catch(e){}
+  return {inv,ret};
 }
+async function payBoot(initialView,{inv,ret}){
+  if(premiumOpenSeq!==initialView || !acct || (ret && (String(ret.inv)!==inv || (ret.owner && ret.owner!==acct.id)))) return;
+  const intent=payIntent(ret?.li,ret?.via||'other',ret?.mode,ret?.prompt);
+  payScreen={intent,pending:true};
+  paywallLi=intent.li;
+  showOv('<div class="paywall"><h1>Проверяю оплату…</h1><p>Обычно это несколько секунд.</p>'
+    +'<button data-act="pay-close" class="ghost">Закрыть</button></div>');
+  const action=beginPayment('status');
+  let paid=false;
+  for(let k=0;k<12 && payCurrent(action);k++){
+    let r;
+    try{ r=await apiFetch('/pay/status?inv='+inv,'GET'); }catch(e){ r={status:0}; }
+    if(!payCurrent(action)) return;
+    if(r.status===200 && r.json.status==='paid'){ paid=true; break; }
+    if(k<11) await new Promise(res=>setTimeout(res,2000));
+  }
+  if(!payCurrent(action)) return;
+  const ok=await authMe(false,action);
+  if(!payCurrent(action)) return;
+  payAction=null;
+  if(ok && entitled(PAYWALL.product)){
+    if(paid && ret) track('purchase_ok',{product:PAYWALL.product,...payProps(intent)});
+    toast('Премиум открыт. Все уровни доступны.',5);
+    payUnlocked(intent,'purchase');
+  }else payError('Оплата пока не подтверждена. Если деньги списались, нажми «Восстановить покупку» через минуту.');
+}
+
 /* промокод (#335): проверяет сервер — код кампании с лимитом, сроком и меткой соцсети, один на аккаунт.
    ?promo=КОД в ссылке из поста подставляет код в поле; гость сначала входит, код ждёт в сессии и
    применяется сразу после входа */
-let promoMsg='', promoBusy=false, promoCode='';
+let promoMsg='', promoBusy=false, promoCode='', promoFromLink=false;
 try{
   const m=/[?&]promo=([A-Za-z0-9_-]{3,32})(&|$)/.exec(location.search);
-  if(m){ promoCode=m[1].toUpperCase(); sessionStorage.setItem('pz_promo', promoCode);
+  if(m){ promoFromLink=true; promoCode=m[1].toUpperCase(); sessionStorage.setItem('pz_promo', promoCode);
     history.replaceState(null, '', location.pathname+location.search.replace(/([?&])promo=[^&]*(&|$)/, '$1').replace(/[?&]$/, '')); }
   else promoCode=sessionStorage.getItem('pz_promo')||'';
 }catch(e){}
 const PROMO_TEXT={ 'promo-format':'Такого промокода нет — проверь написание.', 'promo-unknown':'Такого промокода нет — проверь написание.',
   'promo-expired':'Срок этого промокода закончился.', 'promo-exhausted':'Промокод закончился: все активации разобраны.',
   rate:'Слишком много попыток. Попробуй через 10 минут.', net:'Нет связи с сервером. Попробуй ещё раз.' };
+function savePromo(code){
+  promoCode=code;
+  try{
+    if(code) sessionStorage.setItem('pz_promo',code);
+    else sessionStorage.removeItem('pz_promo');
+  }catch(e){}
+}
+function promoCurrent(owner){
+  if(sameProfile(owner)) return true;
+  savePromo('');
+  if(acct?.id===owner) authDrop('Аккаунт изменился в другой вкладке. Обнови страницу.',true);
+  return false;
+}
 async function promoRedeem(code){
   code=String(code||'').trim().toUpperCase();
-  if(promoBusy) return;
+  if(promoBusy || payAction) return;
   if(!/^[A-Z0-9_-]{3,32}$/.test(code)){ promoMsg=PROMO_TEXT['promo-format']; promoRender(); return; }
-  promoCode=code; try{ sessionStorage.setItem('pz_promo', code); }catch(e){}
-  if(!acct){ promoMsg='Войди через VK ID или Яндекс ID — промокод применится сразу после входа.'; promoRender(); return; }
+  savePromo(code);
+  if(!acct){
+    promoMsg='';
+    promoRender();
+    const lead=ovCard.querySelector('.acctlead');
+    if(lead){
+      lead.setAttribute('role','status');
+      lead.textContent='Выбери способ входа. Промокод применится сразу после входа.';
+      lead.tabIndex=-1;
+      lead.focus({preventScroll:true});
+      lead.scrollIntoView({block:'start'});
+    }
+    return;
+  }
+  const owner=acct.id, source=payScreen, view=premiumOpenSeq;
+  if(!promoCurrent(owner)) return;
   promoBusy=true;
+  payLock();
   let r;
-  try{ r=await apiFetch('/promo/redeem','POST',{code:code}); }catch(e){ r={status:0, json:{}}; }
+  try{ r=await apiFetch('/promo/redeem','POST',{code},{owner}); }catch(e){ r={status:0, json:{}}; }
   promoBusy=false;
+  if(!promoCurrent(owner)){ acctRerender(); return; }
   if(r.status===200 && r.json.ok){
-    promoCode=''; try{ sessionStorage.removeItem('pz_promo'); }catch(e){}
-    if(Array.isArray(r.json.entitlements)){ acct.ent=r.json.entitlements; authSave(); }
+    savePromo('');
+    if(Array.isArray(r.json.entitlements)){ profileRequest++; acct.ent=r.json.entitlements; authSave(); }
     promoMsg = r.json.already ? 'Премиум уже есть на этом аккаунте.' : 'Промокод принят — Премиум открыт, все уровни доступны.';
     if(!r.json.already) track('promo_redeem', {tag:r.json.tag||''});
+    if(payScreen && source===payScreen && entitled(PAYWALL.product)){
+      if(view===premiumOpenSeq) payUnlocked(source.intent,'promo');
+      else{
+        payLeave();
+        if(source.back?.scr) ovRestore(source.back);
+        else if(game.done) doAct('resume');
+        else menuGo('main');
+        toast(promoMsg,4);
+      }
+      return;
+    }
     console.info('[pay] промокод '+(r.json.already?'не нужен — премиум уже есть':'принят'));
   } else {
     const why = r.status===0 ? 'net' : r.status===429 ? 'rate' : (r.json && r.json.error) || 'promo-unknown';
@@ -15629,37 +16044,30 @@ async function promoRedeem(code){
 }
 function promoRender(){
   if(menu.scr==='settings' && menu.tab==='premium') menuGo('settings','premium',menu.from);
-  else if(promoMsg) toast(promoMsg, 4);
+  else{
+    if(payScreen && !authWait) acctRerender();
+    if(promoMsg) toast(promoMsg, 4);
+  }
 }
 function premiumTabHTML(){
   /* число уровней — из списка, а не рукой: урок пробки 33 сделал «32» в этой строке неправдой */
-  const n=LEVELS.filter(l=>!l.custom).length;
-  const buy=canBuyPremium() ? '<button type="button" data-act="pay-buy">Купить за '+PAY.price+'</button>' : '';
+  const n=courseSize();
+  const buy=canBuyPremium() && !payScreen?.pending ? '<button type="button" data-act="pay-buy">Купить за '+PAY.price+'</button>' : '';
   if(premiumHas()){
     const active='<p class="mok">Премиум активен: открыты все '+n+' '+plural(n,'уровень','уровня','уровней')+'.</p>';
     return acctPaymentAccess==='owner' && !entitled(PAYWALL.product) ? active+'<div class="mrow">'+buy+'</div>' : active;
   }
-  let s='<p class="mnote">Бесплатно — уровни 1–10. Премиум открывает 11–'+n+': габариты, площадку, город, практику, экзамен и пробку — '
-    +'<b>'+PAY.price+' навсегда</b>.</p>';
+  let s='<p class="mnote">Первые '+PAYWALL.from+' уровней бесплатны. '+premiumTerms()+'</p>';
   if(!acct) s+=acctBtnsHTML('Покупка и промокод привязываются к аккаунту — войди через VK ID или Яндекс ID.');
   else s+='<div class="mrow">'+buy
     +'<button type="button" class="ghost" data-act="pay-restore">Восстановить покупку</button></div>';
   s+='<h2>Промокод</h2><div class="promorow"><input id="promoInput" class="fbfield" maxlength="32" autocapitalize="characters" '
-    +'autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Например, VK2026" value="'+esc(promoCode)+'">'
+    +'autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Промокод" placeholder="VK2026" value="'+esc(promoCode)+'">'
     +'<button type="button" data-act="promo-go"'+(promoBusy?' disabled':'')+'>Активировать</button></div>';
+  if(acctNote) s+=acctNoteHTML();
   if(promoMsg) s+='<p class="mnote" role="status">'+esc(promoMsg)+'</p>';
   return s;
 }
-async function payRestore(){
-  const li=paywallLi;
-  console.info('[pay] восстановление покупки');
-  track('purchase_restore', {product:PAYWALL.product});
-  await authMe();
-  if(li>=0 && !levelLocked(li)){ openLevel(li,'restore'); return; }
-  acctNote='Покупка на этом аккаунте не найдена.';
-  showOv(acctNoteHTML()+paywallHTML(li));
-}
-
 /* Фальшивая дверь (#280, фаза 4): пока оплаты нет, сайт спрашивает «беру за 249 ₽» и считает
    ответы — это цифра для решения по M7. Ничего не закрывает и не списывает: после любого ответа
    уровень открывается как раньше. Один раз на устройство — ключ pz_*, потому что trainer_* адаптер
@@ -15908,10 +16316,12 @@ function showOv(html, lay){ ovCard.innerHTML=html; ovEl.style.display='flex'; pa
   if(!lay){ menu.scr=null; premiumOpenSeq++; }
   document.body.classList.add('ov');
   for(const k in input) input[k]=false;
+  if(payAction || promoBusy) payLock();
   ovCard.querySelectorAll('button').forEach(b=> b.onclick=()=>doAct(b.dataset.act));
   ovCard.querySelectorAll('.lvcard').forEach(c=> c.onclick=()=> openLevel(+c.dataset.lvl,'pick'));
   ovCard.querySelectorAll('.pathcard').forEach(c=> c.onclick=()=> openLevel(+c.dataset.path,'path'));
-  menuSync(); }
+  menuSync();
+  promptRender(); }
 function showLevelPick(){ menuGo('levels'); }
 /* Вход игрока в уровень. loadLevel остаётся сырым: его зовут старт страницы, редактор, смена
    потока и режима экзамена и все гейты tools/ — воронка (и замок пейволла) живут здесь.
@@ -15920,7 +16330,7 @@ function showLevelPick(){ menuGo('levels'); }
 function openLevel(i, via, mode){
   const request=++premiumOpenSeq;
   i=((i%LEVELS.length)+LEVELS.length)%LEVELS.length;
-  if(levelLocked(i)){ paywallShow(i, via); return; }
+  if(levelLocked(i)){ paywallShow(i,via,mode); return; }
   if(PREMIUM_META[i]){ openPremiumLevel(i,via,mode,request); return; }
   startLevel(i,via,mode);
 }
@@ -15941,6 +16351,9 @@ function startLevel(i,via,mode){
   anLevelStart(via);
 }
 function hideOv(){
+  if(payScreen || payAction) payLeave();
+  activePrompt=null;
+  promptObserver?.disconnect();
   if(ovEl.contains(document.activeElement)) document.activeElement.blur();
   ovEl.style.display='none'; paused=false;
   premiumOpenSeq++;
@@ -15964,6 +16377,7 @@ function doAct(a){
     if(menu.scr==='settings') menuGo('settings', menu.tab, menu.from); return; }
   if(a==='mirreset'){ applyMirPreset(0); if(menu.scr==='settings') menuGo('settings', menu.tab, menu.from); return; }
   if(a==='play'){ const pt=playTarget();
+    if(levelLocked(pt.i) && promptState()==='off'){ menuGo('levels','start'); return; }
     console.info('[menu] играть →', levelTitle(pt.i), '·', pt.why);
     /* экзамен всегда через бриф маршрута: продолжить его «Поехали» без брифа — значит ехать вслепую */
     if(pt.i===game.li && !game.done && !exam){
@@ -16006,9 +16420,19 @@ function doAct(a){
   if(a==='auth-delete'){ acctBack=ovSnap(); showOv(acctDeleteHTML()); return; }
   if(a==='auth-delete-no'){ if(acctBack) ovRestore(acctBack); else menuGo('profile'); return; }
   if(a==='auth-delete-yes'){ authDelete(); return; }
+  if(a==='premium-info' || a==='premium-hide'){ promptAct(a==='premium-hide'); return; }
+  if(a==='free-list'){ menuGo('levels','start'); return; }
+  if(a==='pay-close' || a==='pay-free'){ payClose(a==='pay-free'?'free':'close'); return; }
   if(a==='pay-restore'){ payRestore(); return; }
   if(a==='pay-buy'){ payStart(PAYWALL.product); return; }
-  if(a==='promo-open'){ promoMsg=''; menuGo('settings','premium', menu.scr ? menu.from : 'game'); return; }
+  if(a==='promo-open'){
+    if(payAction || promoBusy) return;
+    promoMsg='';
+    menuGo('settings','premium',payScreen?'payScreen':'main');
+    const field=$('promoInput');
+    if(field){ field.focus(); field.scrollIntoView({block:'center'}); }
+    return;
+  }
   if(a==='promo-go'){ const el=$('promoInput'); promoRedeem(el ? el.value : promoCode); return; }
   if(a==='offer-take'){ offerTake(); return; }
   if(a==='offer-skip'){ offerSkip(); return; }
@@ -16134,11 +16558,11 @@ function levelPickHTML(tab){
   if(tab==='city'){
     s+='<p class="mnote">Практика — те же уроки без подсказок, маршрут каждый раз новый. В готовность к экзамену идёт только чистая.</p><div class="lvgrid prgrid">';
     LEVELS.forEach((l,i)=>{ if(!l.practice) return;
-      const pg=progOf(l.name), r=pg && pg.practice;
-      s+='<button type="button" class="prcard'+(r&&r.clean?' pass':'')+'" data-act="practice:'+i+'">'
+      const pg=progOf(l.name), r=pg && pg.practice, lock=levelLocked(i);
+      s+='<button type="button" class="prcard'+(lock?' locked':'')+(r&&r.clean?' pass':'')+'" data-act="practice:'+i+'">'
         /* под вводкой «Практика — …» приставка «практика:» и «ещё не начата» на девяти карточках были шумом */
         +'<span class="n">'+(i+1)+(r&&r.clean?' ✓':'')+'</span><span class="t">'+l.practice.title.charAt(0).toUpperCase()+l.practice.title.slice(1)+'</span>'
-        +(r ? '<span class="d">заездов '+r.n+', чистых '+r.clean+'</span>' : '')+'</button>'; });
+        +(lock ? '<span class="d">'+ICON_LOCK+' Премиум · '+PAY.price+'</span>' : r ? '<span class="d">заездов '+r.n+', чистых '+r.clean+'</span>' : '')+'</button>'; });
     s+='</div>';
   }
   if(tab==='own'){
@@ -16191,6 +16615,13 @@ function levelTitle(i){
 }
 const NOVICE_WHY=['передом, без заднего хода','задний ход по прямой','первый карман задним ходом',
   'задним ходом под углом','две дуги задним ходом'];
+function courseMilestone(i,before,after){
+  const passed=(j,a)=>progPassed(LEVELS[j].name,a);
+  if(!FREE_ORDER.includes(i) || passed(i,before) || !passed(i,after)) return 0;
+  if(FREE_ORDER.every(j=>passed(j,after))) return 10;
+  if(NOVICE_PATH.includes(i) && NOVICE_PATH.every(j=>passed(j,after))) return 5;
+  return FREE_ORDER.some(j=>passed(j,before)) ? 0 : 1;
+}
 function noviceIdx(){ return NOVICE_PATH.slice(); }
 function noviceLeft(){ return noviceIdx().some(i=>!progPassed(LEVELS[i].name)); }
 /* следующий непройденный уровень пути после li; -1 — li не на пути или дальше по пути всё пройдено */
@@ -16235,7 +16666,7 @@ function playTarget(){
 /* главный экран: одна громкая кнопка и пять разделов, без вводного текста — управление объясняют
    обучение первого запуска и «Помощь». Стартовая карточка со стеной текста путала новичка */
 function startHTML(){
-  const pt=playTarget(), rd=examReadiness();
+  const pt=playTarget(), rd=examReadiness(), locked=levelLocked(pt.i), declined=locked && promptState()==='off';
   const who = acct ? (acct.name || AUTH_NAMES[acct.provider] || 'Профиль') : 'Гость';
   return '<div class="mm">'
     +'<div class="mm-top"><div class="mm-brand">'+LOGO_SVG+'<b>По зеркалам</b></div>'
@@ -16247,8 +16678,10 @@ function startHTML(){
     +'<button type="button" class="mm-icon" data-act="menu:settings" aria-label="Настройки" title="Настройки">'+ICON_GEAR+'</button>'
     +'</div></div>'
     +'<nav class="mm-col" aria-label="Главное меню">'
-    +'<button type="button" class="mm-play" data-act="play" data-focus><b>Играть</b><span>'+levelTitle(pt.i)+'</span></button>'
-    +'<button type="button" class="mm-item" data-act="menu:levels">Уровни</button>'
+    +'<button type="button" class="mm-play" data-act="play" data-focus><b>'
+    +(declined?'Играть бесплатно':locked?'Премиум · '+PAY.price:'Играть')+'</b><span>'
+    +(declined?'Выбери заезд для повтора':levelTitle(pt.i))+'</span></button>'
+    +'<button type="button" class="mm-item" data-act="menu:levels">Уровни'+(declined?'<span>Премиум · '+PAY.price+'</span>':'')+'</button>'
     +'<button type="button" class="mm-item" data-act="menu:exam">Экзамен<span>готовность '+rd.pct+'&nbsp;%</span></button>'
     +'<button type="button" class="mm-item" data-act="menu:profile">Профиль</button>'
     +'<button type="button" class="mm-item" data-act="menu:settings">Настройки</button>'
@@ -16256,6 +16689,7 @@ function startHTML(){
     +'</nav>'
     +(acctNote ? '<p class="mm-note acctnote">'+esc(acctNote)+'</p>' : policyNoteHTML('mm-note'))
     +'<div class="mm-foot"><button type="button" class="linkbtn" data-act="feedback:start">✉︎ Написать нам</button></div>'
+    +menuPrompt()
     +'<p class="mm-drag'+(showroom.dragged?' off':'')+'" aria-hidden="true">↻ потяни, чтобы повернуть машину</p>'
     +'</div>';
 }
@@ -16277,6 +16711,10 @@ function menuHelpHTML(tab){
   if(menu.note) s+='<p class="mnote">'+menu.note+'</p>';
   return s+'</div>';
 }
+function resultActions(){
+  const tip=level.def.transfer?'<h2>Запомни для реальной дороги</h2><p>'+level.def.transfer+'</p>':'';
+  return game.milestone>=5 ? winActsHTML()+tip : tip+winActsHTML();
+}
 function winHTML(){
   const p=game.prog, pr=precDef();
   /* у упражнения на габариты мерило — сантиметры, а не секунды: хвалить за время там,
@@ -16294,8 +16732,7 @@ function winHTML(){
     return resHead(levelTitle(game.li)+' — зачёт')
     +'<p>Ошибка: <b>'+cm+' см</b> · оценка: <b>'+precGrade()+'</b>'
     +(game.hits?' · касаний: <b>'+game.hits+'</b>':'')+'</p>' + rec + blind
-    +(level.def.transfer?'<h2>Запомни для реальной дороги</h2><p>'+level.def.transfer+'</p>':'')
-    + winActsHTML();
+    +resultActions();
   }
   if(level.def.strict) return cityWinHTML(p);
   /* счёт в той же форме, что у городского урока и на карточке уровня: «пройден N раз, чисто — M» */
@@ -16309,10 +16746,9 @@ function winHTML(){
   return resHead(game.restores?'Пройдено с помощью':levelTitle(game.li)+' — зачёт')
   +'<p>Время: <b>'+game.t.toFixed(1).replace('.',',')+'&nbsp;с</b> · '
   +(game.hits ? 'касаний: <b>'+game.hits+'</b>' : 'без касаний')+'</p>'
-  +(game.li===PARALLEL_LEVEL && !noviceLeft()?'<p>Поздравляю! Все 5 заездов пройдены.</p>':'')
+  +(game.milestone===5?'<p>Поздравляю! Все 5 заездов пройдены.</p>':'')
   + rec + advice
-  +(level.def.transfer?'<h2>Запомни для реальной дороги</h2><p>'+level.def.transfer+'</p>':'')
-  + winActsHTML(); }
+  +resultActions(); }
 /* итоги урока заканчиваются тремя ходами и ничем больше: список всех уровней здесь
    заслонял итоги, а выбрать уровень можно из сетки по кнопке. Имя следующего стоит
    рядом с кнопкой — игрок видит, куда его ведут, до нажатия */
@@ -16356,15 +16792,25 @@ function winActsHTML(){
   const next=nextLevel(game.li), nx=LEVELS[next];
   const choice=guideChoice();
   const path=noviceIdx(), step=path.indexOf(next);
-  const title=game.lesson.chain && step>0?'Дальше · шаг '+(step+1)+' из '+path.length:'Следующий уровень';
-  return '<div class="winacts'+(choice?' w4':'')+'">'
+  const title=levelLocked(next)?'Премиум · '+PAY.price:game.milestone===5?'Дальше бесплатно':game.lesson.chain && step>0?'Дальше · шаг '+(step+1)+' из '+path.length:'Следующий уровень';
+  const prompt=activePrompt?.key===promptKey() && promptAllowed() ? activePrompt?.source : '';
+  const ten=game.milestone===10, offer=prompt==='result_ten';
+  const nextButton=offer
+    ? '<button data-prompt="result_ten" data-act="premium-info">Открыть Премиум за '+PAY.price.replace(' ','&nbsp;')+'</button>'
+    : '<span class="nextgo"><button data-act="next">'+title+(MOB?'':' (N)')+'</button>'
+      +'<span class="nextname">'+(nx.custom?'★ ':'')+esc(levelTitle(next))+'</span></span>';
+  return (ten?'<div class="course-end"><b>Все 10 бесплатных уровней пройдены!</b>'
+    +(offer?'<p>Впереди ещё '+(courseSize()-PAYWALL.from)+' '+plural(courseSize()-PAYWALL.from,'уровень','уровня','уровней')+'. Потренируйся в тесном кармане, проедь по городу и сдай экзамен с инспектором.</p>'
+      +'<p>'+PAY.price+' один раз. Доступ навсегда на всех устройствах с этим аккаунтом.</p>':'')+'</div>':'')
+    +'<div class="winacts'+(choice?' w4':'')+'">'
     +(choice?'<button data-act="guided-again" class="ghost">Повторить с инструктором</button>':'')
     +(choice?'<button data-act="again" class="ghost">Попробовать самому'+(MOB?'':' (R)')+'</button>':'')
-    +'<button data-act="pick" class="ghost">Выбрать уровень</button>'
+    +'<button data-act="'+(levelLocked(next)?'free-list':'pick')+'" class="ghost">'+(levelLocked(next)?'Повторить бесплатно':'Выбрать уровень')+'</button>'
     +(choice?'':'<button data-act="again" class="ghost">Заново'+(MOB?'':' (R)')+'</button>')
-    +'<span class="nextgo"><button data-act="next">'+title+(MOB?'':' (N)')+'</button>'
-    +'<span class="nextname">'+(nx.custom?'★ ':'')+esc(levelTitle(next))+'</span></span></div>'
-    +'<div class="acctslot">'+acctNudgeHTML()+'</div>'
+    +nextButton+'</div>'
+    +(prompt==='result_five'?'<div class="course-five" data-prompt="result_five">Город и экзамен · '+PAY.price+' навсегда'
+      +' <button class="linkbtn" data-act="premium-info">Посмотреть</button></div>':'')
+    +'<div class="acctslot">'+(prompt?'':acctNudgeHTML())+'</div>'
     +fbLinkHTML('win'); }
 /* отзыв с итогов и протоколов — ссылкой под рядом ходов: кнопкой в ряду он занимал четверть его ширины
    наравне с «Заново» */
@@ -16384,6 +16830,10 @@ function menuTabDefault(scr){
   return scr==='levels' ? (noviceLeft() ? 'start' : levelTab(game.li)) : scr==='settings' ? 'screen' : scr==='help' ? 'ctrl' : null;
 }
 function menuGo(scr, tab, from){
+  if(payScreen && !(from==='payScreen' && scr==='settings' && tab==='premium')){
+    payLeave(menu.scr==='settings' && menu.from==='payScreen' ? 'close' : null);
+  }
+  if(payAction && (scr!==menu.scr || tab!==menu.tab)) payAction=null;
   if(scr==='levels' && (driveGuide || game.lesson?.chain)) leaveLesson();
   /* строка о политике гаснет, когда игрок уходит из профиля, где её прочёл: погашенная при отрисовке, она
      пропадала на перерисовке профиля после /me через долю секунды */
@@ -16400,6 +16850,7 @@ function menuGo(scr, tab, from){
   const same = scr===menu.scr && tab===menu.tab, body=ovCard.querySelector('.mbody');
   if(!same) premiumOpenSeq++;
   const top = same && body ? body.scrollTop : 0;
+  const draft=same && tab==='premium' && $('promoInput');
   const ae=document.activeElement, focusAct = same && ae && ovCard.contains(ae) ? ae.dataset.act : null;
   const html = scr==='main' ? startHTML() : scr==='pause' ? pauseHTML()
     : scr==='levels' ? levelPickHTML(tab) : scr==='exam' ? menuExamHTML()
@@ -16410,7 +16861,15 @@ function menuGo(scr, tab, from){
   const tb=ovCard.querySelector('.mtabs'); if(tb) mtabsSync(tb);
   /* фокус — для клавиатуры: на телефоне клавиатуры нет, а рамка фокуса после тапа выглядит как залипшая кнопка */
   const f=(focusAct && ovCard.querySelector('[data-act="'+focusAct+'"]')) || ovCard.querySelector('[data-focus]');
-  if(f && !MOB) try{ f.focus({preventScroll:true}); }catch(e){}
+  if(draft && $('promoInput')){
+    const field=$('promoInput');
+    field.value=draft.value;
+    if(draft===ae){
+      field.focus({preventScroll:true});
+      field.setSelectionRange(draft.selectionStart,draft.selectionEnd);
+    }
+  }
+  if(f && draft!==ae && !MOB) try{ f.focus({preventScroll:true}); }catch(e){}
   if(!same) console.info('[menu] экран', scr+(tab?':'+tab:''), from ? '← '+from : '');
 }
 /* ряд вкладок на таче листается: открытая вкладка ставится в поле зрения (на «Свои ★» ряд показывал начало,
@@ -16441,6 +16900,7 @@ function menuBack(){
   if(menu.scr==='pause'){ doAct('resume'); return; }
   if(!MENU_SECTIONS[menu.scr]) return;
   const f=menu.from;
+  if(f==='payScreen' && payScreen){ payAction=null; payRender(); return; }
   if(f==='main' || f==='pause') menuGo(f);
   else if(f==='done' && game.done) doAct('resume');
   else if(menu.root==='main') menuGo('main');
@@ -16449,11 +16909,17 @@ function menuBack(){
 /* снимок открытого экрана: вход через провайдера и окно удаления аккаунта возвращают туда, откуда
    ушли. Экран меню собирается заново — вход мог поменять то, что на нём написано */
 function ovSnap(){
-  return { html:ovCard.innerHTML, lay:ovEl.className.replace('lay-',''), scr:menu.scr, tab:menu.tab, from:menu.from };
+  const el=document.activeElement, focus=ovCard.contains(el)?el.dataset:{};
+  return { scroll:ovCard.querySelector('.mbody')?.scrollTop,act:focus.act,lvl:focus.lvl,html:ovCard.innerHTML, lay:ovEl.className.replace('lay-',''), scr:menu.scr, tab:menu.tab, from:menu.from };
 }
 function ovRestore(s){
   if(!s) return;
-  if(s.scr) menuGo(s.scr, s.tab, s.from); else showOv(s.html, s.lay==='card' ? undefined : s.lay);
+  if(!s.scr){ showOv(s.html,s.lay==='card'?undefined:s.lay); return; }
+  menuGo(s.scr,s.tab,s.from);
+  const body=ovCard.querySelector('.mbody');
+  if(body) body.scrollTop=s.scroll||0;
+  const btn=[...ovCard.querySelectorAll('button')].find(b=>s.act?b.dataset.act===s.act:s.lvl!=null && b.dataset.lvl===s.lvl);
+  if(btn) btn.focus({preventScroll:true});
 }
 function menuHead(title, tabs, cur){
   return '<div class="mhead"><button type="button" class="mback" data-act="back" aria-label="Назад"'
@@ -16509,14 +16975,14 @@ function menuExamHTML(){
   if(er.routes>=3) s+='<p class="mok">Экзамен сдан в настоящем режиме на трёх разных маршрутах — ты готов.</p>';
   else if(er.train) s+='<p class="mnote">Репетиций в тренировочном режиме: '+er.train+'.</p>';
   if(rd.weak.length) s+='<h2>Сначала отработай</h2><div class="mstack">'
-    +rd.weak.slice(0,3).map(i=>'<button type="button" class="ghost" data-act="train:'+i+'">'+levelTitle(i)+'</button>').join('')+'</div>';
+    +rd.weak.slice(0,3).map(i=>'<button type="button" class="ghost" data-act="train:'+i+'">'+levelTitle(i)+lockedPrice(i)+'</button>').join('')+'</div>';
   s+='<h2>Режим</h2><div class="seg" role="group" aria-label="Режим экзамена">'
     +[['train','тренировочный'],['real','настоящий']].map(([k,t])=>{ const on=(k==='real')!==examTrain();
       return '<button type="button" aria-pressed="'+on+'"'+(on?' class="on"':'')+' data-act="exammode:'+k+'">'+t+'</button>'; }).join('')
     +'</div><p class="mnote">'+(examTrain()
       ? 'Подсказки, навигация и разбор ошибок на месте. В готовность не идёт.'
       : 'Инспектор молчит, грубая ошибка валит попытку. Сдай так каждый из трёх маршрутов.')+'</p>';
-  if(ei>=0) s+='<button type="button" data-act="exam-start" data-focus>Начать экзамен</button>';
+  if(ei>=0) s+='<button type="button" data-act="exam-start" data-focus>Начать экзамен'+lockedPrice(ei)+'</button>';
   return s+'</div>';
 }
 /* профиль — то, что продукт правда считает: пройденные уровни, чистые заезды, готовность, точность в
@@ -16542,7 +17008,7 @@ function menuProfileHTML(){
     +acctNoteHTML()+policyNoteHTML('acctnote');
   if(AUTH_ON && !acct) s+=acctBtnsHTML('Войди, и прогресс будет на телефоне и на компьютере.');
   s+='<div class="ptiles">'
-    +'<div class="ptile"><b>'+st.passed+' из '+st.total+'</b><span>уровней пройдено</span></div>'
+    +'<div class="ptile"><b>'+st.passed+' из '+st.total+'</b><span>упражнений без экзамена</span></div>'
     +'<div class="ptile"><b>'+st.clean+'</b><span>чистых заездов</span></div>'
     +'<div class="ptile"><b>'+rd.pct+'&nbsp;%</b><span>готовность к экзамену</span></div>'
     +'<div class="ptile"><b>'+(st.best===null?'—':st.best+'&nbsp;см')+'</b><span>лучшая точность в габаритах</span></div>'
@@ -16708,6 +17174,7 @@ function escAct(){
   if($('thelp').classList.contains('on')) return;
   /* закрыть ожидание входа без отмены нельзя: вход вернётся позже и откроет прежний экран посреди езды */
   if(authWait){ doAct('auth-cancel'); return; }
+  if(payScreen && !menu.scr){ payClose('esc'); return; }
   if(ovEl.style.display==='none'){ if(!game.done) menuGo('pause'); return; }
   if(menu.scr==='pause'){ doAct('resume'); return; }
   if(MENU_SECTIONS[menu.scr]){ menuBack(); return; }
@@ -16754,6 +17221,7 @@ function syncBlinkDom(){
 }
 /* одно место, где живут все команды: клавиатура и экранные кнопки зовут его одинаково */
 function pressKey(code){
+  if(payScreen && code!=='Escape') return;
   /* в редакторе игровые клавиши отключены: цифра подменяла уровень под открытым редактором,
      и он начинал править чужую площадку */
   if(editor && code!=='KeyK' && code!=='Delete' && code!=='Backspace') return;
@@ -16796,7 +17264,7 @@ function pressKey(code){
     case 'Escape': escAct(); break;
     case 'KeyH': helpKey(); break;
     case 'Slash': coachWhyToggle(); break;
-    case 'KeyN': if(game.done){ const ni=nextLevel(game.li);
+    case 'KeyN': if(game.done && !menu.scr && activePrompt?.source!=='result_ten'){ const ni=nextLevel(game.li);
       openLevel(ni,'next', level.practice && LEVELS[ni] && LEVELS[ni].practice ? 'practice' : 'learn'); } break;
     case 'KeyY': finishLevel(); break;
     case 'Backquote': voiceRepeat(); break;
@@ -16830,10 +17298,13 @@ document.addEventListener('selectstart', e=>{ if(!inField(e.target) && !(e.targe
 document.addEventListener('gesturestart', e=>e.preventDefault(), {passive:false});
 document.addEventListener('touchmove', e=>{ if(e.touches.length>1) e.preventDefault(); }, {passive:false});
 window.addEventListener('keydown',e=>{
-  if(typingInField(e)) return;
+  if(typingInField(e)){ if(e.code==='Escape' && e.target.id==='promoInput') menuBack(); return; }
   initAudio();
   const a=KEYMAP[e.code];
-  if(e.repeat && ['Enter','NumpadEnter','Period','NumpadDecimal','Comma'].includes(e.code)) return;
+  if(e.repeat && ['KeyN','KeyR','Enter','NumpadEnter','Period','NumpadDecimal','Comma'].includes(e.code)){
+    e.preventDefault();
+    return;
+  }
   if(demo && (a || e.code==='Period' || e.code==='Comma')) stopDemo();
   /* на паузе стрелки и пробел не перехватываем — ими листают длинный оверлей */
   if(a){ if(paused || e.repeat) return; holdInput(a); e.preventDefault(); return; }
@@ -18095,6 +18566,7 @@ function rotateSync(){
   const visible=MOB && innerHeight>innerWidth;
   if(visible===rotateState.visible) return;
   rotateState.visible=visible;
+  if(!visible && (activePrompt || firstMenuDue)) requestAnimationFrame(recordPrompt);
   if(!allowed) return;
   if(visible){
     rotateState.since=performance.now();
@@ -18592,16 +19064,26 @@ function win(){
   setParked(false);
   game.done=true;
   const vios = attempt ? attempt.log.filter(l=>l.code!=='kerb').length : 0;
-  track('level_win', Object.assign(anLevel(game.li), { t:+game.t.toFixed(1), hits:game.hits, vios,
+  const before=!demo && FREE_ORDER.includes(game.li) ? progAll() : null;
+  const result=Object.assign(anLevel(game.li), { t:+game.t.toFixed(1), hits:game.hits, vios,
     assist:driveSteps ? !!driveGuide : undefined,
     clean:!game.restores && game.hits===0 && !vios, err_cm: precDef() ? Math.round(Math.abs(precErr())*100) : null, demo:!!demo },
     game.novice?{lesson_mode:game.lesson.mode,guide_used:game.guideUsed,
-      restored:game.restores>0,restore_count:game.restores,demo_seen:game.demoSeen}:{}));
+      restored:game.restores>0,restore_count:game.restores,demo_seen:game.demoSeen}:{});
   if(demo) stopDemo();
   setDriveGuide('');
   game.prog = game.restores ? progReturn() : precDef()
     ? progAdd(level.def.name, game.t, game.hits, precErr(), opt.refs===0)
     : progAdd(level.def.name, game.t, game.hits, undefined, false, vios);
+  const after=before && progAll();
+  game.milestone=after && game.prog ? courseMilestone(game.li,before,after) : 0;
+  if(after){
+    result.milestone=game.milestone;
+    result.free_next=+FREE_ORDER.some(i=>!progPassed(LEVELS[i].name,after));
+  }
+  noteMilestone(game.milestone);
+  if(game.milestone && AN_DEBUG) console.info('[premium] зачёт',game.milestone);
+  track('level_win',result);
   tone(760,0.12,0.10,'sine');
   setTimeout(()=>tone(1140,0.20,0.10,'sine'),130);
   showOv(winHTML());
@@ -18618,12 +19100,17 @@ track('app_open', Object.assign({ platform:anPlatform(), framed:anFramed(), mob:
   account: AUTH_ON ? (acct?1:0) : null, provider: acct ? acct.provider : null }, anSource()));
 rotateState.ready=true; rotateSync();
 if(acct) anIdentify(acct.id);
-authBoot().then(()=>{
-  payBoot();
+const bootView=premiumOpenSeq, paymentReturn=takePaymentReturn();
+authBoot(bootView).then(()=>{
+  if(premiumOpenSeq!==bootView) return;
+  if(paymentReturn) return payBoot(bootView,paymentReturn);
   /* ссылка из поста с ?promo=КОД: сразу вкладка «Премиум» с подставленным кодом */
-  if(promoCode && premiumOn() && !payBooting) menuGo('settings','premium','main');
+  if(promoFromLink && promoCode && premiumOn() && !promoBusy) menuGo('settings','premium','main');
 });
-document.addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target && e.target.id==='promoInput'){ e.preventDefault(); promoRedeem(e.target.value); } });
+document.addEventListener('input',e=>{
+  if(e.target.id==='promoInput' && promoCode && e.target.value.trim()!==promoCode) savePromo('');
+});
+document.addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target && e.target.id==='promoInput'){ e.preventDefault(); if(!e.repeat) promoRedeem(e.target.value); } });
 /* PWA: офлайн и мгновенный повторный вход; с file:// и без https молча пропускается */
 /* .catch обязателен: на file:// (и в любом origin без https) регистрация отвергается,
    и без обработчика это всплывает как Uncaught (in promise) в консоли игрока */

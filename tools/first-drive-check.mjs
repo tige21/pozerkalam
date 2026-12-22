@@ -14,7 +14,7 @@ const html = readFileSync(new URL('../index.html',import.meta.url),'utf8')
 const errors = [];
 let failures = 0;
 
-async function start(width=844, saved={}, level=null){
+async function start(width=844, saved={}, level=null, premium=false){
   const mobile = width < 1000;
   const ctx=await browser.newContext({viewport:{width,height:mobile ? (width===568 ? 320 : 390) : 720},
     isMobile:mobile, hasTouch:mobile});
@@ -27,6 +27,7 @@ async function start(width=844, saved={}, level=null){
       return r.fulfill({contentType:'application/javascript',body:'window.rybbit={event:(name,props)=>goals.push({name,...props})}'});
     return r.abort();
   });
+  if(premium) await page.addInitScript(()=>{ window.AUTH_PROVIDERS=['vk','yandex']; window.PREMIUM_WEB=true; });
   await page.addInitScript(data=>{
     Object.entries(data).forEach(([k,v])=>localStorage.setItem(k,v));
     window.goals=[];
@@ -53,6 +54,19 @@ async function check(name, run){
 
 const skip='#coach .drive-skip';
 const gear='#tgear [data-gear="D"]';
+await check('первый заезд не прерывается предложением (@app-novice-premium-quiet)',async()=>{
+  for(const w of [568,1280]){
+    const p=await start(w,{},null,true);
+    await p.evaluate(()=>{ menuGo('pause'); doAct('resume'); win(); });
+    assert.equal(await p.locator('.paywall,[data-prompt]').count(),0);
+    assert.equal(await p.locator('.acctslot .acctbtns').count(),1);
+    await p.evaluate(()=>menuGo('main'));
+    assert.equal(await p.locator('[data-prompt="menu_first"]').count(),1);
+    await p.locator('[data-act="premium-hide"]').click();
+    assert.equal(await p.locator('[data-prompt]').count(),0);
+  }
+});
+
 await check('старт с помощью (@app-first-drive-start)',async()=>{
   const p=await start();
   assert.deepEqual(await p.evaluate(()=>[game.li,paused,car.sel,!!document.querySelector('#thelp.on')]),[6,false,'P',false]);
@@ -297,6 +311,24 @@ await check('выбор повтора и аналитика (@app-drive-repeat-
 const brake='[data-hold="back"]';
 const reverse='#tgear [data-gear="R"]';
 async function touchControls(p){
+  if(webkit){
+    const held=new Map();
+    return async (...selectors)=>{
+      for(const [selector,point] of held){
+        if(selectors.includes(selector)) continue;
+        await p.locator(selector).dispatchEvent('pointerup',{...point,buttons:0});
+        held.delete(selector);
+      }
+      for(const selector of selectors){
+        if(held.has(selector)) continue;
+        const el=p.locator(selector), b=await el.boundingBox();
+        const point={pointerType:'touch',pointerId:held.size+2,isPrimary:!held.size,
+          clientX:b.x+b.width/2,clientY:b.y+b.height/2,buttons:1};
+        await el.dispatchEvent('pointerdown',point);
+        held.set(selector,point);
+      }
+    };
+  }
   const cdp=await p.context().newCDPSession(p);
   return async (...selectors)=>{
     const touchPoints=[];
