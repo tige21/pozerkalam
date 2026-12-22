@@ -6465,16 +6465,17 @@ function parallelStreet(gap, side){
   return {obs,dec,cv};
 }
 /* ориентиры параллельной парковки (уровни 1 и 8): S = сторона бордюра */
-function parallelMarks(S){
-  const cv = 6.4/2 + HALF_L;
+function parallelMarks(S,guided=false){
+  /* С полным выворотом на месте носу нужен запас до переднего соседа. */
+  const cv=guided ? 5 : 6.4/2 + HALF_L;
   return {
     stop: mline([{u:S*-0.6,v:cv},{u:S*3.0,v:cv}],'rgba(125,216,255,.85)',
-                {label:'стоп: зеркала вровень с соседом'}),
+                {label:guided?'стоп перед поворотом':'стоп: зеркала вровень с соседом'}),
     /* ряд стоит на 3,7 с полушириной 0,9 → зазор 0,8 м даёт центр кузова на 1,1, а не на 1,4 */
-    ghost: mghost(S*1.1, cv, 0, 'встань сюда: 0,8 м от ряда'),
+    ghost: mghost(S*1.1, cv, 0, guided?'зазор до ряда 0,8 м':'встань сюда: 0,8 м от ряда'),
     a45: marrow({u:S*1.5,v:3.3},{u:S*3.5,v:0.8},'корма идёт в карман под 45°'),
     kerb03: mline([{u:S*4.6,v:-3.2},{u:S*4.6,v:2.4}],'rgba(250,204,21,.85)',
-                {label:'0,3 м до бордюра'})
+                {label:'цель — 0,3 м до бордюра'})
   };
 }
 
@@ -6483,19 +6484,19 @@ const LEVELS = [
   task:'Заехать задним ходом в карман 6,4 м между двумя машинами и встать ровно. Машина 4,42 м.',
   tip:'Классика: поравняться с передней машиной → руль вправо до упора → на 45° руль прямо → руль влево до упора.',
   steps:[
-    'Едь по полосе, держа до ряда машин 0,6–1,0 м — в HUD «слева / справа» справа должно быть около 0,8 м.',
-    'Остановись, когда твоё правое зеркало поравняется с зеркалом передней машины: задние бамперы окажутся на одной линии.',
+    'Едь прямо к голубой линии. Смотри в правое зеркало, держи около 0,8 м до ряда машин.',
+    'Инструктор остановит машину у линии перед поворотом. Без помощи остановись, когда правое зеркало поравняется с зеркалом соседней машины.',
     'Включи R, выверни руль ВПРАВО до упора и медленно назад. В правом зеркале должен появиться передний угол задней машины.',
-    'Перед 45° остановись, выровняй руль и сдавай назад до команды «Руль влево».',
+    'На 45° выровняй руль. После короткого движения назад поверни влево по команде.',
     'Выверни руль ВЛЕВО до упора и сдавай, пока машина не станет параллельно бордюру. Затем руль прямо и подровняйся вперёд.',
   ],
-  refs:'Правое зеркало — бордюр и задняя машина. HUD: справа 0,2–0,4 м, зазоры спереди и сзади примерно равные.',
+  refs:'Правое зеркало — бордюр и задняя машина. Встань вдоль бордюра с равными зазорами спереди и сзади.',
   hacks:[
     'Зеркала вровень с соседом = задние бамперы на одной линии. Работает с любой машиной твоего класса.',
     'Начал поворот — сразу смотри в ПРАВОЕ зеркало: там бордюр и задний сосед.',
-    'Крути руль, пока машина катится: на месте выворот в 2 раза дольше и трёт резину.',
+    'С инструктором поворачивай руль на остановках. В паузе нажми «С последнего шага», чтобы повторить поворот.',
   ],
-  transfer:'Три опорные точки: зеркала вровень → задом до 45° → руль в другую сторону. На реальной улице ищи те же три точки.',
+  transfer:'Встань рядом с соседом. Сдай вправо до 45°, выпрями руль и проедь немного назад. Поверни влево, встань вдоль бордюра и снова выпрями руль.',
   build(){ const s=parallelStreet(6.4);
     return { obs:s.obs, dec:s.dec, start:{u:1.1,v:-17,th:0},
       goal:{u:3.70,v:0,w:2.30,l:5.70,th:0,tol:rad(22)} }; },
@@ -6505,7 +6506,7 @@ const LEVELS = [
        предложением: fallback, «Дальше:» в P/N и совместимость с learner-прогоном */
     {when:s=>s.v<-6, icon:'⬆', act:'Вперёд до голубой стоп-линии', move:'fwd', wheel:'straight',
      goal:{text:'стоп у голубой линии'},
-     why:'Держи до ряда машин 0,6–1,0 м (HUD «справа» ≈ 0,8 м). Голубая линия — место, где твоё правое зеркало поравняется с зеркалом передней машины.',
+     why:'Держи до ряда машин около 0,8 м. Голубая линия — место, где твоё правое зеркало поравняется с зеркалом передней машины.',
      hint:'Едь вперёд по полосе вдоль ряда машин — до голубой стоп-линии впереди.', marks:['ghost','stop']},
     /* верхняя граница u: за бордюром (u>4.7) машина НЕ в кармане — без неё фаза хвалила
        перелезшего через бордюр, и ученик стоял там до таймаута */
@@ -6583,17 +6584,16 @@ const LEVELS = [
 
 { name:'2 · Задним ходом в перпендикулярный карман',
   task:'Заехать задним ходом в карман 2,5 м на парковке. Проезд всего 6,8 м.',
-  tip:'Проехать мимо кармана, пока задняя ось не поравняется с его дальней линией, затем руль в сторону кармана.',
+  tip:'Начинай сдавать от голубой линии, когда карман целиком за кормой.',
   steps:[
     'Едь по проезду, прижимаясь к дальней от карманов стороне — чем дальше отойдёшь, тем положе заход.',
-    'Проезжай мимо своего кармана дальше, чем кажется нужным: он должен целиком уйти назад за корму — стоп на голубой линии-ориентире.',
+    'Остановись на голубой линии. Дальняя граница кармана уже за кормой.',
     'Стоп. Включи R, выверни руль ВЛЕВО до упора, трогайся крипом без газа.',
     'Смотри в левое зеркало на дальний угол кармана, в правое — на ближний угол соседней машины: корма должна идти ровно между ними.',
-    'Когда линии разметки в обоих зеркалах станут параллельны бортам, выровняй руль и сдай вглубь до 0,3–0,5 м от стены.',
+    'В обоих зеркалах линии параллельны бортам — выровняй руль и сдавай прямо. Зазор до стены 0,3–0,5 м — ориентир. Для зачёта остановись, когда весь кузов в зоне.',
   ],
-  refs:'Карман целиком ушёл за корму — точка старта. В зеркалах — обе линии разметки параллельны бортам.',
+  refs:'Голубая линия — начало заднего хода. В зеркалах линии кармана параллельны бортам.',
   hacks:[
-    'Проезжай карман дальше, чем кажется: он должен целиком уйти за корму, плюс ещё полкорпуса.',
     'Задним ходом рулит корма: куда крутишь руль, туда она и едет.',
     'Обе линии разметки в зеркалах параллельны бортам — значит, стоишь ровно.',
   ],
@@ -7093,7 +7093,7 @@ const LEVELS = [
     'Стоп на голубой линии — проём должен целиком уйти за корму, это дальше, чем кажется.',
     'Включи R и выверни руль ВЛЕВО до упора. Корма пойдёт в проём под 45°, машина довернётся всего на 45°.',
     'Держи в левом зеркале ближнюю стойку, в правом — угол соседней машины: корма идёт ровно между ними.',
-    'Когда стойки станут по бортам параллельно, выровняй руль и сдай вглубь до 0,3 м по датчику сзади.',
+    'Стойки параллельны бортам — выровняй руль и сдавай прямо. Зазор до стены 0,3 м — ориентир. Для зачёта остановись раньше, когда весь кузов в зоне.',
   ],
   refs:'Маячки на обеих стойках проёма. Голубая линия — точка старта заднего хода. В зеркалах стойки параллельны бортам.',
   hacks:[
@@ -7141,13 +7141,13 @@ const LEVELS = [
       ghost: mghost(-6.33, -0.35, rad(270), 'встань сюда, ближе к боксам'),
       depth: mline([{u:m.u+f.u*5.6-r.u*1.5, v:m.v+f.v*5.6-r.v*1.5},
                     {u:m.u+f.u*5.6+r.u*1.5, v:m.v+f.v*5.6+r.v*1.5}],
-                   'rgba(250,204,21,.85)',{label:'стоп: 0,3 м до стенки'})
+                   'rgba(250,204,21,.85)',{label:'Стена гаража'})
     }; },
   phases:[
     {when:s=>s.gear<0&&s.v<-4.2,
-     icon:'⬇', act:'Вглубь до 0,3 м, потом руль прямо', move:'rev',
-     goal:{metric:'rear',target:0.3,dir:'down'},
-     hint:'Вглубь до 0,3 м по датчику сзади, потом руль прямо.',
+     icon:'⬇', act:'Руль прямо, сдавай в зону', move:'rev', wheel:'straight',
+     goal:{text:'весь кузов в зоне'},
+     hint:'Выпрями руль и остановись, когда весь кузов окажется в зелёной зоне.',
      marks:['depth'], mirror:'center'},
     {when:s=>s.gear<0&&s.v<-1.2,
      icon:'⬇', act:'Стойки по бортам, угол к нулю', move:'rev',
@@ -7186,7 +7186,7 @@ const LEVELS = [
     'Выкатись из проезда целиком — нос должен пройти линию стен — и только тогда выворачивай руль ВЛЕВО до упора.',
     'Довернись до положения вдоль улицы, включи D и выезжай в зелёную зону.',
   ],
-  refs:'Обе стены в зеркалах одинаковой ширины = едешь ровно. Корма вышла из проезда — точка доворота.',
+  refs:'Обе стены в зеркалах одинаковой ширины = едешь ровно. Задняя часть машины вышла из проезда — пора повернуть.',
   hacks:[
     'На заднем ходу руль правит корму: увёл корму влево — крути влево, чтобы вернуть.',
     'Целься не в стены, а в просвет между ними — взгляд ведёт машину.',
@@ -7209,7 +7209,7 @@ const LEVELS = [
       goal:{u:3.0,v:-10.3,w:3.0,l:5.6,th:rad(90),tol:rad(25)} }; },
   marks(){ return {
     exit: mline([{u:-3.2,v:-5.4},{u:3.2,v:-5.4}],'rgba(125,216,255,.85)',
-                {label:'корма вышла — точка доворота'}),
+                {label:'здесь начни поворот'}),
     walls:[mline([{u:-1.8,v:-2},{u:-1.8,v:14}],'rgba(250,204,21,.5)',{dash:[6,10]}),
            mline([{u:1.8,v:-2},{u:1.8,v:14}],'rgba(250,204,21,.5)',{dash:[6,10],
              label:'держи стены одинаковыми в зеркалах'})]
@@ -7221,7 +7221,7 @@ const LEVELS = [
      goal:{text:'стены в зеркалах одинаковые'},
      why:'Правь мелко, на четверть оборота: большой руль на заднем ходу сразу кидает корму в стену.',
      hint:'Назад с ПРЯМЫМ рулём до голубой линии: обе стены в зеркалах одинаковой ширины.',
-     marks:['walls','exit'], mirror:'center'},
+     marks:['walls','exit'], mirror:'sides'},
     {when:s=>s.v>-4.6,
      icon:'⬇', act:'Включи R — назад по прямой', move:'rev', wheel:'straight',
      goal:{text:'до голубой линии на выезде'},
@@ -8852,6 +8852,7 @@ const DRIVE_LEVEL=6;
 const REVERSE_LEVEL=9;
 const BAY_LEVEL=1;
 const GARAGE_LEVEL=8;
+const PARALLEL_LEVEL=0;
 let driveSteps=null;
 function anDriveStep(step){
   if(!driveSteps || driveSteps.has(step)) return;
@@ -8870,12 +8871,12 @@ function anDriveTick(){
 }
 function noviceHelp(action){
   if(game.demoSeen || !game.noviceSteps) return;
-  if(action==='offer' && game.li===GARAGE_LEVEL){
+  if(action==='offer' && (game.li===GARAGE_LEVEL || game.li===PARALLEL_LEVEL)){
     if(game.noviceSteps.has('offer')) return;
     game.noviceSteps.add('offer');
   }
   const point=game.checkpoint?.stage;
-  track('novice_help',{li:game.li+1,action,point:!point?'none':point==='center'?'straight':'turn'});
+  track('novice_help',{li:game.li+1,action,point:!point?'none':point==='center' || point==='straight'?'straight':'turn'});
 }
 function noviceStep(step){
   if(!game.noviceSteps || game.li===DRIVE_LEVEL || game.noviceSteps.has(step)) return;
@@ -8885,6 +8886,14 @@ function noviceStep(step){
 function noviceTick(){
   if(!game.moved) return;
   noviceStep('move');
+  if(game.li===PARALLEL_LEVEL && driveGuide){
+    if(driveGuide==='shift') noviceStep('at_turn');
+    if(car.sel==='R') noviceStep('shift');
+    if(car.steer>rad(5)) noviceStep('turn');
+    if(driveGuide==='forward') noviceStep('straight');
+    if(driveGuide==='held') noviceStep('brake');
+    return;
+  }
   if(game.li===GARAGE_LEVEL){
     const steps=game.noviceSteps;
     if(!steps.has('at_turn') && !car.vel && Math.abs(turnDistance())<=GARAGE_STOP) noviceStep('at_turn');
@@ -8985,7 +8994,10 @@ function shiftSel(step){
   car.sel=tgt; sndEvent('sel');
   if(driveGuide){
     game.guideUsed=true;
-    setDriveGuide(driveGuide==='ready'?'roll':driveGuide==='correct'?'return':reverseBay()?'turn':'approach');
+    if(driveGuide==='ready') setDriveGuide('roll');
+    else if(driveGuide==='correct') setDriveGuide('return');
+    else if(game.li===PARALLEL_LEVEL && tgt==='R') setDriveGuide('right');
+    else setDriveGuide(reverseBay()?'turn':'approach');
   }
   if((tgt==='D'||tgt==='R') && game.brakeHold) releaseParking();
 }
@@ -9342,10 +9354,11 @@ function restart(){
   game.waitDrive=false;
   game.checkpoint=null;
   game.attemptId=(game.attemptId||0)+1;
-  game.restores=0;
+  game.restores=game.restoredHits=0;
+  game.returnOwner=acct?.id;
   game.demoSeen=game.guideUsed=false;
   game.noviceSteps=null;
-  if(game.done || game.lesson.mode==='cues') beginLesson();
+  if(game.done) beginLesson();
   playerBody=selectedPlayerBody();
   if(driveGuide) setDriveGuide('ready');
   else driveCue('');
@@ -11682,6 +11695,10 @@ function goalMiss(){
   if(lat>g.w/2+0.5 || lon>g.l/2+0.7 || Math.abs(car.vel)>1.6) return '';
   const da=Math.round(deg(Math.abs(angNorm(car.th-g.th))));
   const tol=Math.round(deg(g.tol!==undefined?g.tol:rad(25)));
+  if(game.li===PARALLEL_LEVEL && da>tol){
+    if(da>60 || Math.max(lastClear.front,lastClear.rear)<0.08) return 'Угол '+da+'°. Начни заново';
+    return '';
+  }
   if(g.tol!==undefined && da>tol)
     return 'Ты в зоне, но стоишь под '+da+'° к её оси — нужно меньше '+tol+'°. Доверни и подровняйся.';
   /* безадресное «вкатись глубже» гнало ученика то в соседа, то в бордюр: совет обязан
@@ -11704,6 +11721,11 @@ function goalMiss(){
        перекоса, вперёд — в противоположную; оба хода уменьшают угол */
     if(lastClear.rear<0.4 && lastClear.front<0.4 && da>4){
       const noseRight = angNorm(car.th-g.th)>0;
+      if(game.li===PARALLEL_LEVEL){
+        if(Math.max(lastClear.front,lastClear.rear)<0.08) return 'Нет места. Начни заново';
+        const ahead=lastClear.front>lastClear.rear;
+        return (ahead?'Чуть вперёд':'Чуть назад')+' · руль '+(ahead===noseRight?'влево':'вправо');
+      }
       return 'Тесно (спереди '+lastClear.front.toFixed(1)+' м, сзади '+lastClear.rear.toFixed(1)+' м) и перекос '+da
         +'° — качай короткими ходами: назад с рулём '+(noseRight?'ВПРАВО':'ВЛЕВО')+' до упора, вперёд с рулём '
         +(noseRight?'ВЛЕВО':'ВПРАВО')+' до упора, пока «угол к цели» не станет ровно.';
@@ -11716,7 +11738,7 @@ function goalMiss(){
     /* тесно с обеих сторон — гнать туда, где места больше, и не менять совет на равных зазорах:
        «сзади 0,4 — подай вперёд» при 0,1 м спереди чередовалось с обратным, и ученик только
        щёлкал селектором на месте */
-    if(game.li===0 && da<=4 && Math.abs(ovLat)<=0.06 && (lastClear.rear<0.4 || lastClear.front<0.4)){
+    if(game.li===PARALLEL_LEVEL && da<=4 && Math.abs(ovLat)<=0.06 && (lastClear.rear<0.4 || lastClear.front<0.4)){
       /* В пределах ширины линии из goalPoseOk оба луча могут упереться в один бордюр. Направление задаёт выступивший бампер. */
       if(Math.abs(car.vel)>STOP_V && car.vel*ovLon>0) return MOB?'Остановись':'Остановись — зажми пробел';
       const side=ovLon<0?'Задний':'Передний';
@@ -12502,9 +12524,14 @@ function updateCamera(dt){
   const h0 = d*Math.cos(opt.pitch);
   const blocked = castMin(c.u, c.v, -f.u, -f.v, h0+0.6, 0.9);
   const hz = (blocked < h0+0.6) ? clamp(blocked-0.5, 1.6, h0) : h0;
-  const hy = 0.65 + d*Math.sin(opt.pitch) + (h0-hz)*0.45;
+  /* В косом боксе стена прижимает камеру к машине, и корма уходит под селектор. */
+  const bay=game.li===GARAGE_LEVEL ? clamp((-c.v-1.2)/3,0,1)
+    : game.li===PARALLEL_LEVEL ? clamp((c.u-1.4)/2,0,1) : 0;
+  const extra=bay && opt.mirrors ? bay*Math.max(0,opt.mirScale-1) : 0;
+  const hy = 0.65 + d*Math.sin(opt.pitch) + (h0-hz)*0.45 + 6*bay + 2*extra;
   const dp={u:c.u-f.u*hz, v:c.v-f.v*hz, y:hy};
-  const dg={u:c.u+f.u*1.5, v:c.v+f.v*1.5, y:0.90};
+  const ahead=1.5-1.65*bay+(MOB?1.4:0.35)*extra;
+  const dg={u:c.u+f.u*ahead, v:c.v+f.v*ahead, y:0.90};
   if(RAMP_ON){ dp.y+=groundH(dp.u,dp.v); dg.y+=carLift(c.u,c.v); }
   if(!camSm) camSm={p:{u:dp.u,v:dp.v,y:dp.y}, t:{u:dg.u,v:dg.v,y:dg.y}};
   const k=1-Math.exp(-8*Math.max(dt,1e-3));
@@ -12745,6 +12772,7 @@ function drawPill(p, txt, sk, stop=false){
   if(MOB && (sp.y > VP.y+VP.h-104 || (!stop && sp.y < VP.y+mirBot+70))) return;
   ctx.font=(MOB?'10.5px':'12px')+' ui-sans-serif,system-ui';
   const w=textW(txt)+14, h=19;
+  if(p.alignRight) sp.x-=w/2;
   /* пилюля у края кадра сдвигается внутрь целиком, а не срезается краем экрана */
   const mr=opt.mirrors && game.li===DRIVE_LEVEL && sk!==PILL_HOT ? mirrorRects() : null;
   const top=mr ? mr.center.y+mr.center.h+(MOB?50:70) : MOB?102:80;
@@ -12787,12 +12815,13 @@ function drawMarkLabels(s){
   /* подписи команды над зоной манёвра больше нет: она висела в воздухе у светофора и спорила с ним,
      а команда уже есть на карточке и в голосе инспектора */
   for(const m of markLabels){
+    if(game.parked && game.li===PARALLEL_LEVEL && m===level.marks.kerb03) continue;
     const ok=m.kind==='ghost'&&ghostOk(m,s);
     const p=m.kind==='point'?{u:m.u,v:m.v,y:1.5}
           : m.kind==='carpin'?(()=>{const c=bodyPos(),f=fuv(car.th),r=ruv(car.th);
               return {u:c.u+f.u*HALF_L*m.sf+r.u*HALF_W*m.sr,v:c.v+f.v*HALF_L*m.sf+r.v*HALF_W*m.sr,y:1.6};})()
           : m.kind==='ghost'?{u:m.u,v:m.v,y:0.95}
-          : {u:m.la.u,v:m.la.v,y:0.55};
+          : {u:m.la.u,v:m.la.v,y:0.55,alignRight:game.li===GARAGE_LEVEL && opt.camMode===CAM_CHASE && m===level.marks.depth};
     drawPill(p, (ok?'✓ ':'')+m.label, ok?PILL_OK:PILL_DEF,game.li===DRIVE_LEVEL && m===level.marks.stop);
   }
   markLabels.length=0;
@@ -13772,9 +13801,13 @@ function lessonMirror(){
     return lastClear.left<=lastClear.right?'left':'right';
   return curPhase?.mirror;
 }
+function mirrorHot(kind){
+  const m=lessonMirror();
+  return !game.parked && opt.marks && (m==='sides'?kind!=='center':m===kind);
+}
 function mirrorLabel(kind){
   const name = kind==='center'?'салонное':(kind==='left'?'левое':'правое');
-  const hot = opt.marks && lessonMirror()===kind;
+  const hot = mirrorHot(kind);
   if(hot && MOB && game.novice) return kind==='center'?'Смотри сюда':'Смотри';
   if(hot) return name+' · смотри сюда';
   const adj=mirAdj(kind), tuned=Math.abs(adj.yaw)>1e-3||Math.abs(adj.pitch)>1e-3;
@@ -13817,7 +13850,7 @@ function renderMirror(rect, kind, draw, widget){
   ctx.fillStyle=sh; ctx.fillRect(rect.x,rect.y,rect.w,rect.h);
   ctx.restore();
   ctx.save();
-  const hot = opt.marks && lessonMirror()===kind;
+  const hot = mirrorHot(kind);
   mirrorFrame(rect, kind, hot);
   const label=mirrorLabel(kind);
   if(label){
@@ -14389,7 +14422,7 @@ function updateHUD(){
   const signal=beforeStart && curPhase?.blinker!==car.blink && curPhase?.blinker;
   const compactMove=!driveGuide && !game.waitDrive && !demo && !tut && !game.done && !game.parked && !shifting;
   const action=compactMove && !coachLineOpen && car.sel!=='P' && car.sel!=='N' &&
-    (game.lesson.mode==='cues' ? parallelAction() : MOB && game.li===REVERSE_LEVEL && exitAction());
+    MOB && game.li===REVERSE_LEVEL && exitAction();
   const shortMove=MOB && compactMove && (action || curPhase?.shortAct);
   document.body.classList.toggle('shift-lesson',!!(shifting || shortMove));
   shiftCue(MOB && !paused && shifting && !wait && (signal || car.sel!==startGear)
@@ -14486,7 +14519,7 @@ function updateHUD(){
   else if(game.done) coachCard('ok','✓','Готово!');
   else if(game.parked && game.brakeHold) coachCard('ok','',MOB?'В зоне!':'В зоне! Нажми Y',null,{finish:true});
   else if(game.waitDrive){
-    if(game.li===GARAGE_LEVEL && driveGuide && car.vel){
+    if((game.li===GARAGE_LEVEL || game.li===PARALLEL_LEVEL) && driveGuide && car.vel){
       driveCue('');
       coachCard('gear','','Останавливаемся');
     }else if(goalPoseOk()){
@@ -14502,7 +14535,6 @@ function updateHUD(){
   else if(wait) coachCard('stop','',curPhase.act,null,curPhase);
   else if(signal) coachCard('gear','',(signal==='R'?'Включи правый поворотник':'Включи левый поворотник')
     +(MOB?'':signal==='R'?' (E)':' (Q)'));
-  else if(shifting && game.lesson.mode==='cues') coachCard('gear','',startPrompt(startGear),null,{skip:true});
   else if(shifting) shiftCoach(startGear);
   else if(selWarnT>0) coachCard('stop','⚠',selWarn);
   /* выше разбора касания: игрок должен узнать про вторую ошибку раньше, чем про угол удара */
@@ -14535,7 +14567,7 @@ function updateHUD(){
   /* goalMiss почти на стоянке или при верной позе: на ходу посреди манёвра «доверни и
      подровняйся» перебивал фазу ровно в момент, когда 45° к оси — это цель, а не ошибка */
   else {
-    const adjusting=game.li===0 && curPhase?.move==='stop';
+    const adjusting=game.li===PARALLEL_LEVEL && curPhase?.move==='stop';
     const gm=(adjusting || Math.abs(car.vel)<0.3 || goalPoseOk())?goalMiss():'';
     /* к «стоишь под X°» доклеиваем действие фазы: игрок знает, ЧТО не так, но не КАК
        довернуть. К «вкатись глубже»/«остановись» не доклеиваем — фаза рядом может
@@ -14567,6 +14599,11 @@ function updateHUD(){
 let tut=null;
 let driveGuide='', driveIntro=false;
 function bayMarks(active){
+  if(level.def===LEVELS[PARALLEL_LEVEL]){
+    const m=parallelMarks(1,active);
+    for(const name of ['stop','ghost']) Object.assign(level.marks[name],m[name]);
+    return;
+  }
   if(level.def!==LEVELS[BAY_LEVEL]) return;
   const m=active?level.def.marks(5.13,5.13):level.def.marks();
   for(const name of ['stop','ghost']) Object.assign(level.marks[name],m[name]);
@@ -14583,13 +14620,14 @@ function canGuide(){
   if(game.lesson.mode==='slow') return driveGuide!=='retry';
   return !driveGuide && !game.moved && car.sel==='P' && !car.vel && !car.hand && !car.steer &&
     Math.hypot(bodyPos().u-level.start.u,bodyPos().v-level.start.v)<0.02 &&
-    (game.li===DRIVE_LEVEL || (!opt.brakeStart && (game.li===REVERSE_LEVEL || reverseBay())));
+    (game.li===DRIVE_LEVEL || (!opt.brakeStart && (game.li===REVERSE_LEVEL || reverseBay() || game.li===PARALLEL_LEVEL)));
 }
 function reverseBay(){ return game.li===BAY_LEVEL || game.li===GARAGE_LEVEL; }
 function guideGear(){
   if(driveGuide==='ready') return game.li===REVERSE_LEVEL?'R':'D';
   if(driveGuide==='correct') return 'R';
-  if(driveGuide==='shift') return reverseBay()?'R':'D';
+  if(driveGuide==='forward') return 'D';
+  if(driveGuide==='shift') return reverseBay() || game.li===PARALLEL_LEVEL?'R':'D';
   return '';
 }
 function rollingCenter(){
@@ -14597,9 +14635,9 @@ function rollingCenter(){
 }
 function pauseLesson(){
   if(!driveGuide) return;
-  const atLock=driveGuide==='turn' && car.steer<=-CAR.maxSteer;
+  const atLock=(driveGuide==='turn' && car.steer<=-CAR.maxSteer) || (driveGuide==='right' && car.steer>=CAR.maxSteer);
   const straight=driveGuide==='center' && !car.steer && game.li!==REVERSE_LEVEL;
-  if(atLock || straight || rollingCenter() || ['roll','brake','arc','approach','stop','return'].includes(driveGuide)) game.waitDrive=true;
+  if(atLock || straight || rollingCenter() || ['roll','brake','arc','bend','slide','approach','stop','return'].includes(driveGuide)) game.waitDrive=true;
   releaseControls();
   driveCue('');
 }
@@ -14621,24 +14659,6 @@ function turnDistance(){
   return game.li===GARAGE_LEVEL?-d:d;
 }
 let shiftTarget='';
-function parallelAction(){
-  if(game.lesson.turned) return null;
-  const d=level.marks.ghost.v-bodyPos().v;
-  const release=car.hand ? {text:MOB?'Отпусти РУЧН':'Отпусти ручник (J)',target:'#thand'} :
-    input.back ? {text:MOB?'Отпусти тормоз':'Отпусти пробел'} : null;
-  if((car.sel==='D' && d>0.6) || (car.sel==='R' && d< -0.8)){
-    if(car.steer) return {text:MOB?'Руль прямо · держи 0':'Руль прямо · держи X',target:DRIVE_CUES.center};
-    return release || {text:car.sel==='D'?'Едь до голубой линии':'Сдавай прямо до линии'};
-  }
-  if(car.sel==='R' && d<=0.9){
-    if(car.steer<CAR.maxSteer) return {text:MOB?'Держи ▶ вправо до упора':'Держи → вправо до упора',target:'[data-hold="right"]'};
-    return release;
-  }
-  if(Math.abs(car.vel)>STOP_V) return car.hand || input.back ? {text:'Останавливаемся'} :
-    {text:MOB?'Тормози · нажми РУЧН':'Тормози пробелом',target:MOB?'#thand':DRIVE_CUES.stop};
-  const gear=car.sel==='R'?'D':'R';
-  return {text:startPrompt(gear),target:'#tgear [data-gear="'+gear+'"]'};
-}
 function exitAction(){
   if(goalPoseOk()) return {text:'Тормози',target:DRIVE_CUES.stop};
   if(car.sel==='D' && bodyPos().v>-4.6) return Math.abs(car.vel)>=STOP_V
@@ -14698,14 +14718,15 @@ const newDriver=(()=>{
     return !seen;
   }catch(e){ return false; }
 })();
-const DRIVE_CUES={ready:'#tgear [data-gear="D"]',turn:'[data-hold="left"]',
-  brake:'[data-hold="back"]',center:'[data-hold="center"]',stop:'[data-hold="back"]',retry:'#trestart'};
+const DRIVE_CUES={right:'[data-hold="right"]',straight:'[data-hold="center"]',ready:'#tgear [data-gear="D"]',turn:'[data-hold="left"]',
+  center:'[data-hold="center"]',stop:'[data-hold="back"]',retry:'#trestart'};
+function steeringStep(stage){ return ['turn','right','center','straight'].includes(stage); }
 function setDriveGuide(stage){
   if(driveGuide===stage) return;
   driveGuide=stage;
   if(stage==='retry') noviceHelp('offer');
   document.body.classList.toggle('drive-lesson',!!stage);
-  document.body.classList.toggle('drive-steer',stage==='turn' || stage==='center');
+  document.body.classList.toggle('drive-steer',steeringStep(stage));
   driveCue(stage);
 }
 function driveCue(stage){
@@ -14721,10 +14742,10 @@ function driveCue(stage){
 }
 function driveCoach(){
   driveCue(driveGuide);
-  if(game.parked) return coachCard('ok','',MOB?'В кармане!':'В кармане! Нажми Y',null,{finish:true});
-  if(input.back && ['roll','arc','approach','shift','correct','return'].includes(driveGuide))
+  if(game.parked) return coachCard('ok','',(game.li===REVERSE_LEVEL?'Выехал!':game.li===GARAGE_LEVEL?'В гараже!':'В кармане!')+(MOB?'':' Нажми Y'),null,{finish:true});
+  if(input.back && ['roll','arc','approach','shift','correct','return','bend','slide','forward'].includes(driveGuide))
     return coachCard('gear','','Отпусти тормоз');
-  const garage=game.li===GARAGE_LEVEL;
+  const garage=game.li===GARAGE_LEVEL, wait=MOB?'Я торможу. Жди команды R':'Я торможу. Жди команды';
   const prompt={
     shift:startPrompt(guideGear()),
     correct:MOB?'Нажми R · назад к линии':'Нажми Enter · назад к линии',
@@ -14732,33 +14753,45 @@ function driveCoach(){
     ready:!opt.brakeStart?startPrompt(guideGear()):MOB
       ? (input.back?'Вторым пальцем нажми D':'Держи ТОРМОЗ')
       : (input.back?'Держи пробел и нажми Enter':'Держи пробел'),
-    brake:MOB?'Тормози у линии':'У линии нажми пробел',
-    line:'Останавливаемся',
+    brake:wait,
+    line:wait,
     align:'Останавливаемся',
-    roll:garage?'Едь до голубой линии':game.li===BAY_LEVEL?'Проедь мимо кармана':game.li===REVERSE_LEVEL?(turnDistance()<2?'Скоро влево':'Едь назад прямо'):'У кармана я остановлю машину',
+    roll:garage?'Едь до голубой линии':game.li===BAY_LEVEL?'Проедь мимо кармана':game.li===REVERSE_LEVEL?(turnDistance()<2?'Скоро влево':'Назад прямо без газа'):'У кармана я остановлю машину',
     turn:MOB?'Держи ◀ влево до упора':'Держи стрелку влево до упора',
     arc:input.left?'Отпусти стрелку':reverseBay() && turnAngle()<rad(15)?'Скоро руль прямо':'Машина поворачивает',
     center:MOB?'Держи 0, чтобы выпрямить руль':'Держи X, чтобы выпрямить руль',
-    approach:reverseBay()?'Сдавай прямо':MOB?'Приготовься тормозить':'Приготовься нажать пробел',
+    approach:reverseBay()?'Сдавай прямо без газа':MOB?'Приготовься тормозить':'Приготовься нажать пробел',
     stop:MOB?'Нажми ТОРМОЗ':'Тормози пробелом',
     held:'Останавливаемся',
-    retry:game.hits?'Касание':MOB?'Тормози раньше':'Не успел затормозить. Нажми R для повтора'
+    retry:game.hits?'Касание':MOB?'Тормози раньше':canRestore()?'Не успел затормозить. Попробуй с последнего шага':'Не успел затормозить. Нажми R для повтора'
   };
+  if(game.li===PARALLEL_LEVEL){
+    prompt.roll=level.marks.ghost.v-bodyPos().v<1.6 ? wait : 'Я остановлю у линии';
+    prompt.right=MOB?'Держи ▶ вправо до упора':'Держи стрелку вправо до упора';
+    prompt.bend=input.right?'Отпусти стрелку':'Остановлю на 45°';
+    prompt.slide='Сдаём прямо до поворота';
+    prompt.straight=prompt.center;
+    prompt.forward=startPrompt('D');
+    prompt.approach='Выравниваем зазоры';
+  }
   const offer=driveGuide==='ready' && game.lesson.mode==='slow';
   if(offer) prompt.ready='Нажми '+(MOB?'D':'Enter')+' · с замедлением';
   coachCard(driveGuide==='stop'?'stop':'act','',prompt[driveGuide],null,
     {skip:driveGuide==='ready',offer,retry:driveGuide==='retry',restore:driveGuide==='retry' && canRestore()});
-  if(MOB && (driveGuide==='turn' || driveGuide==='center')){
+  if(MOB && steeringStep(driveGuide)){
     const lock=Math.abs(car.steer)/CAR.maxSteer;
-    const pct=Math.round((driveGuide==='turn'?lock:1-lock)*100)+'%';
+    const pct=Math.round((driveGuide==='turn'||driveGuide==='right'?lock:1-lock)*100)+'%';
     const style=$('coach').style;
     if(style.getPropertyValue('--hold')!==pct) style.setProperty('--hold',pct);
   }
 }
 function rememberStop(){
-  if(game.demoSeen || car.vel || game.hits || game.parked || game.checkpoint?.stage===driveGuide) return;
+  if(game.demoSeen || car.vel || game.hits!==game.restoredHits || game.parked || game.checkpoint?.stage===driveGuide) return;
   const straight=driveGuide==='center';
-  if(straight){
+  if(game.li===PARALLEL_LEVEL){
+    if(driveGuide==='shift' && (car.sel!=='D' || Math.abs(bodyPos().v-level.marks.ghost.v)>.05)) return;
+    if(Math.abs(turnAngle()-(straight || driveGuide==='turn'?rad(45):0))>rad(1)) return;
+  }else if(straight){
     if(game.lesson.mode==='slow' || Math.abs(turnAngle())>rad(1) || car.steer!==-CAR.maxSteer) return;
   }else if(game.li===GARAGE_LEVEL){
     if(driveGuide!=='shift' || car.sel!=='D' || !garageLine()) return;
@@ -14798,6 +14831,7 @@ function restoreLesson(){
   camSm=curPhase=phaseCand=missFwd=null; phaseHold=0;
   lastClear=clearances(); phaseTick(0);
   game.restores++;
+  if(game.li===PARALLEL_LEVEL) game.restoredHits=game.hits;
   noviceHelp('restore');
   hideOv(); setDriveGuide(p.stage); updateHUD();
 }
@@ -14823,9 +14857,53 @@ function bayEntryOk(){
     Math.abs(angNorm(car.th-level.start.th))<rad(1) && !game.hits &&
     Math.min(lastClear.front,lastClear.rear,lastClear.left,lastClear.right)>0;
 }
+function parallelSpeed(speed,braking){
+  const radius=CAR.wheelbase/Math.tan(CAR.maxSteer);
+  const angle=turnAngle();
+  let distance,next;
+  switch(driveGuide){
+    case 'roll': distance=level.marks.ghost.v-bodyPos().v; next='shift'; break;
+    case 'right': if(car.steer===CAR.maxSteer) setDriveGuide('bend'); return 0;
+    case 'bend': distance=(rad(45)-angle)*radius; next='center'; break;
+    case 'center': if(!car.steer) setDriveGuide('slide'); return 0;
+    case 'slide':
+      /* Оставляем второй дуге ровно её боковое смещение задней оси. */
+      distance=(level.goal.u-car.ru-radius*(1-Math.cos(angle)))/Math.sin(angle);
+      next='turn'; break;
+    case 'turn': if(car.steer===-CAR.maxSteer) setDriveGuide('arc'); return 0;
+    case 'arc': distance=angle*radius; next='straight'; break;
+    case 'straight': if(!car.steer) setDriveGuide('forward'); return 0;
+    case 'approach':
+      if(input.back && goalPoseOk()){ setDriveGuide('held'); return 0; }
+      distance=level.goal.v-bodyPos().v; next='stop'; break;
+    case 'stop':
+      if(input.back) setDriveGuide('held');
+      return 0;
+    default: return 0;
+  }
+  if(distance>braking) return lessonSpeed(distance,1);
+  if(!speed) setDriveGuide(next==='stop' && !goalPoseOk()?'retry':next);
+  return 0;
+}
 function driveStep(dt){
   const {fwd,back,left,right,center}=input;
   const speed=Math.abs(car.vel), braking=speed*speed/(2*CAR.brake);
+  const parallel=game.li===PARALLEL_LEVEL;
+  const cap=parallel?parallelSpeed(speed,braking):baySpeed(speed,braking);
+  input.fwd=false;
+  input.right=right && driveGuide==='right' && !speed;
+  input.left=left && driveGuide==='turn' && !speed;
+  input.center=center && (driveGuide==='center' || driveGuide==='straight') && (!speed || rollingCenter());
+  input.back=back || speed>cap || (parallel?cap===0:
+    ['line','turn','shift','correct','align','held','retry'].includes(driveGuide) ||
+    (driveGuide==='center' && !rollingCenter()) || (game.li===GARAGE_LEVEL && driveGuide==='stop'));
+  const hits=game.hits;
+  try{ stepCar(dt); }
+  finally{ Object.assign(input,{fwd,back,left,right,center}); }
+  if(game.hits>hits || (driveGuide==='held' && !car.vel && !goalPoseOk())) setDriveGuide('retry');
+  else if(!car.vel && ['turn','center','straight','shift'].includes(driveGuide)) rememberStop();
+}
+function baySpeed(speed,braking){
   const bay=reverseBay(), garage=game.li===GARAGE_LEVEL, slow=game.lesson.mode==='slow';
   let cap=Infinity;
   if(garage && driveGuide==='shift' && !garageLine()) setDriveGuide('retry');
@@ -14849,7 +14927,7 @@ function driveStep(dt){
     if(garage && distance < -GARAGE_STOP-1e-9){
       cap=0;
       if(!speed) setDriveGuide(garageAligned() && lastClear.rear>-distance+0.12?'correct':'retry');
-    }else if(distance<=braking || (driveGuide==='brake' && back)){
+    }else if(distance<=braking || (driveGuide==='brake' && input.back)){
       if(!bay) setDriveGuide('turn');
       else if(speed) cap=0;
       else setDriveGuide(bayEntryOk()?'shift':'retry');
@@ -14872,27 +14950,20 @@ function driveStep(dt){
   if(driveGuide==='center' && (!speed || movingCenter) && !car.steer) setDriveGuide(game.li===REVERSE_LEVEL?'shift':'approach');
   if(driveGuide==='approach'){
     const c=bodyPos(),g=level.goal;
-    if(goalPoseOk()) setDriveGuide('stop');
+    const f=garage && fuv(g.th);
+    const centered=!garage || (c.u-g.u)*f.u+(c.v-g.v)*f.v<=braking+0.03;
+    if((centered || input.back) && goalPoseOk()) setDriveGuide('stop');
     else if(game.li!==DRIVE_LEVEL){
       cap=lessonSpeed(Math.hypot(c.u-g.u,c.v-g.v)-(g.l-CAR.length)/2);
       if((car.sel==='R'?lastClear.rear:lastClear.front)<braking+0.12) setDriveGuide('retry');
     }
   }
   if(driveGuide==='stop'){
-    if(back) setDriveGuide('held');
+    if(input.back) setDriveGuide('held');
     else if((car.sel==='R'?lastClear.rear:lastClear.front)<0.09 || !goalPoseOk()) setDriveGuide('retry');
     cap=garage?0:0.15;
   }
-  input.fwd=input.right=false;
-  input.left=left && driveGuide==='turn' && !speed;
-  input.center=center && driveGuide==='center' && (!speed || movingCenter);
-  input.back=back || speed>cap || ['line','turn','shift','correct','align','held','retry'].includes(driveGuide) ||
-    (driveGuide==='center' && !movingCenter) || (garage && driveGuide==='stop');
-  const hits=game.hits;
-  try{ stepCar(dt); }
-  finally{ Object.assign(input,{fwd,back,left,right,center}); }
-  if(game.hits>hits || (driveGuide==='held' && !car.vel && !goalPoseOk())) setDriveGuide('retry');
-  else if(!car.vel && ['turn','center','shift'].includes(driveGuide)) rememberStop();
+  return cap;
 }
 function brakingIntoBay(){
   if(demo || driveGuide || opt.brakeStart || !game.novice) return false;
@@ -14904,7 +14975,7 @@ function brakingIntoBay(){
 }
 function holdInput(action){
   if(game.waitDrive){
-    if(game.li===GARAGE_LEVEL && driveGuide && car.vel) return;
+    if((game.li===GARAGE_LEVEL || game.li===PARALLEL_LEVEL) && driveGuide && car.vel) return;
     if(action==='fwd'){ game.waitDrive=false; driveCue(driveGuide); return; }
     if(action!=='back' || !goalPoseOk()) return;
     game.waitDrive=false;
@@ -15175,19 +15246,8 @@ document.addEventListener('visibilitychange', ()=>{
 function authClaimed(provider, r){
   const j=r.json||{};
   if(r.status===200 && j.status==='ok' && j.account && j.account.id){
-    let guestGarage;
-    if(!acct && !authRead()){
-      try{
-        if(localStorage.getItem(GUEST_GARAGE)){
-          const data=progAll();
-          guestGarage=data[RETURNS_KEY]?.l9;
-          if(guestGarage) localStorage.setItem(PROG_KEY,JSON.stringify(data));
-          localStorage.removeItem(GUEST_GARAGE);
-        }
-      }catch(e){}
-    }
+    if(!acct && !authRead()) claimGuestReturns(j.account.id);
     authApply(j);
-    keepPendingGarage(guestGarage);
     /* вход — согласие с текущей редакцией (ссылка под кнопками входа): строка об обновлении ему не нужна */
     policySeen();
     console.info('[auth] вход выполнен: '+acct.provider+(j.is_new?', новый аккаунт':''));
@@ -15297,8 +15357,11 @@ async function syncNow(why, keepalive){
       if(cur!==sent){ syncSoon(); return; }
       try{
         localStorage.setItem(PROG_KEY, JSON.stringify(r.json.data));
-        const key=PENDING_GARAGE+owner, pending=Number(localStorage.getItem(key));
-        if(pending>0 && r.json.data[RETURNS_KEY]?.l9>=pending) localStorage.removeItem(key);
+        for(const {key,pending,confirmed} of RETURN_RESERVES){
+          const count=r.json.data[RETURNS_KEY]?.[key];
+          const n=Number(localStorage.getItem(pending+owner));
+          if(keepReturn(confirmed+owner,count) && n>0 && count>=n) localStorage.removeItem(pending+owner);
+        }
       }catch(e){}
       console.info('[sync] '+why+': уровней '+Object.keys(local).length+' → '+Object.keys(r.json.data).length+', rev '+r.json.rev);
       acctRerender();
@@ -15868,9 +15931,8 @@ function startLevel(i,via,mode){
   if(AN_DEBUG && i>=OFFER.from && i<=OFFER.to) console.info('[pay] предложение не показано: '+offerWhy);
   const carry=via==='next' && game.done && game.lesson.chain && !opt.brakeStart && noviceNext(game.li)===i;
   loadLevel(i);
-  if(carry && (i===REVERSE_LEVEL || i===GARAGE_LEVEL)) beginLesson('guided','chain');
+  if(carry && (i===REVERSE_LEVEL || i===GARAGE_LEVEL || i===PARALLEL_LEVEL)) beginLesson('guided','chain');
   if(carry && i===BAY_LEVEL) beginLesson('slow','chain');
-  if(carry && i===0) beginLesson('cues','chain');
   menu.root=null;
   lastSave();
   runCount(via);
@@ -15918,7 +15980,7 @@ function doAct(a){
     tut=null;
     hideOv(); updateHUD(); return;
   }
-  if(a==='unguided' && (driveGuide || game.lesson.mode==='cues')){ leaveLesson(true); hideOv(); updateHUD(); return; }
+  if(a==='unguided' && driveGuide){ leaveLesson(true); hideOv(); updateHUD(); return; }
   if(a==='restore'){ restoreLesson(); return; }
   if(a==='restart'){ restartByPlayer(); hideOv(); return; }
   if(a==='mainmenu'){ leaveLesson(); if(demo) stopDemo(); menuGo('main'); return; }
@@ -16119,7 +16181,7 @@ function lastSave(){ try{ localStorage.setItem('trainer_last', LEVELS[game.li].n
    Меняем только порядок на экране и при выборе уровня (#665). */
 /* только бесплатные уровни (1–10): замок Премиума стоит после 10-го, и шаг пути за ним оборвал бы обучение
    (совет ECC 11.10.2026) — тесный карман 11 заменён косым гаражом 9 */
-const NOVICE_PATH=[DRIVE_LEVEL,REVERSE_LEVEL,BAY_LEVEL,GARAGE_LEVEL,0];
+const NOVICE_PATH=[DRIVE_LEVEL,REVERSE_LEVEL,BAY_LEVEL,GARAGE_LEVEL,PARALLEL_LEVEL];
 const FREE_ORDER=NOVICE_PATH.concat(LEVELS.slice(0,PAYWALL.from).map((_,i)=>i).filter(i=>!NOVICE_PATH.includes(i)));
 function levelAt(number){ return FREE_ORDER[number-1] ?? number-1; }
 function levelNumber(i){ return i<FREE_ORDER.length ? FREE_ORDER.indexOf(i)+1 : i+1; }
@@ -16246,7 +16308,9 @@ function winHTML(){
     ? '<p style="color:#93a7bd;font-size:13px">Дальше — без касаний: веди на крипе, стой, когда зазор меньше 0,3 м.</p>' : '';
   return resHead(game.restores?'Пройдено с помощью':levelTitle(game.li)+' — зачёт')
   +'<p>Время: <b>'+game.t.toFixed(1).replace('.',',')+'&nbsp;с</b> · '
-  +(game.hits ? 'касаний: <b>'+game.hits+'</b>' : 'без касаний')+'</p>' + rec + advice
+  +(game.hits ? 'касаний: <b>'+game.hits+'</b>' : 'без касаний')+'</p>'
+  +(game.li===PARALLEL_LEVEL && !noviceLeft()?'<p>Поздравляю! Все 5 заездов пройдены.</p>':'')
+  + rec + advice
   +(level.def.transfer?'<h2>Запомни для реальной дороги</h2><p>'+level.def.transfer+'</p>':'')
   + winActsHTML(); }
 /* итоги урока заканчиваются тремя ходами и ничем больше: список всех уровней здесь
@@ -16527,7 +16591,7 @@ const SETTINGS=[
    desc:()=>opt.brakeStart?'Для выхода из P держи тормоз':MOB?'Нажми D или R, чтобы поехать без педалей':'Нажми Enter, чтобы поехать без педалей',
    get:()=>opt.brakeStart,set:v=>{
      setOpt('brakeStart',v);
-     if(v && game.li!==DRIVE_LEVEL && (driveGuide || game.lesson.mode==='cues')) leaveLesson();
+     if(v && game.li!==DRIVE_LEVEL && driveGuide) leaveLesson();
      if(!v) tut=null;
      selWarnT=selBlockT=0;
    }},
@@ -16624,7 +16688,7 @@ function pauseHTML(){
   else {
     if(canRestore()) s+='<button type="button" class="ghost" data-act="restore">С последнего шага</button>';
     if(canGuide()) s+='<button type="button" class="ghost" data-act="guide">С инструктором</button>';
-    if(driveGuide || game.lesson.mode==='cues') s+='<button type="button" class="ghost" data-act="unguided">Без помощи</button>';
+    if(driveGuide) s+='<button type="button" class="ghost" data-act="unguided">Без помощи</button>';
     s+='<button type="button" class="ghost" data-act="restart">Заново'+(MOB?'':' (R)')+'</button>';
     if(d.steps && d.steps.length) s+='<button type="button" class="ghost" data-act="task">Как выполнять</button>';
     if(DEMOS[game.li]) s+='<button type="button" class="ghost" data-act="demo">▶ Демонстрация</button>';
@@ -16989,7 +17053,7 @@ const DEMOS = {
     {g:'D', aim:{u:-30,v:-0.35}, slow:true, uLte:-6.33, max:12, say:'Стоп: проём ушёл за корму на корпус'},
     {g:'R', s:-1, slow:true, th:rad(-46), thTol:2, max:24, say:'R, руль ВЛЕВО до упора — корма идёт в бокс'},
     {g:'R', aim:{u:6,v:-10}, slow:true, vLte:-5.2, max:16, say:'Стойки по бортам — выравнивай руль'},
-    {g:'R', s:0, slow:true, rearLt:0.35, goal:true, max:14, say:'Вглубь до 0,3 м от стенки'},
+    {g:'R', s:0, slow:true, rearLt:0.35, goal:true, max:14, say:'Руль прямо, остановись всем кузовом в зелёной зоне'},
     {g:'P', time:0.8, say:'Косой бокс: доворот всего 45°, зато заезд только задом'}
   ]},
   9: { segs:[   /* тупик: 14 м назад по прямой, затем доворот на улицу */
@@ -17401,26 +17465,35 @@ function drawIdealPath(){
 /* прогресс: без него нет цикла повторения, а повторение и есть обучение */
 const PROG_KEY='trainer_progress';
 const RETURNS_KEY='__novice_returns_v1';
-const GUEST_GARAGE='pz_guest_l9', PENDING_GARAGE='pz_pending_l9:';
-function keepPendingGarage(n,id=acct?.id){
-  if(typeof id!=='string' || !id || !Number.isSafeInteger(n) || n<=0) return false;
+const RETURN_RESERVES=['l9','l1'].map(key=>({key,guest:'pz_guest_'+key,pending:'pz_pending_'+key+':',confirmed:'pz_confirmed_'+key+':'}));
+function savedReturns({pending,confirmed},id){
+  const count=key=>{ const n=Number(localStorage.getItem(key+id)); return Number.isSafeInteger(n)?n:0; };
+  return Math.max(0,count(pending),count(confirmed));
+}
+function keepReturn(key,n){
+  if(!Number.isSafeInteger(n) || n<=0) return false;
   try{
-    localStorage.setItem(PENDING_GARAGE+id,String(n));
+    const prev=Number(localStorage.getItem(key));
+    if(!Number.isSafeInteger(prev) || prev<n) localStorage.setItem(key,String(n));
     return true;
   }catch(e){ return false; }
+}
+function claimGuestReturns(id){
+  if(typeof id!=='string' || !id) return;
+  if(!game.done && game.novice && !game.returnOwner) game.returnOwner=id;
+  try{
+    if(!localStorage.getItem(PROG_KEY)) return;
+    for(const {guest,pending} of RETURN_RESERVES)
+      if(keepReturn(pending+id,Number(localStorage.getItem(guest)))) localStorage.removeItem(guest);
+  }catch(e){}
 }
 /* Старая вкладка может сменить аккаунт до перезагрузки новой. Владельца
    определяет первый вход после гостевого заезда, а не последний перед загрузкой. */
 window.addEventListener('storage',e=>{
   if(e.key!==AUTH_KEY || e.oldValue || !e.newValue) return;
-  try{
-    const n=Number(localStorage.getItem(GUEST_GARAGE));
-    const id=JSON.parse(e.newValue)?.acct?.id;
-    if(n && id && localStorage.getItem(PROG_KEY) && keepPendingGarage(n,id))
-      localStorage.removeItem(GUEST_GARAGE);
-  }catch(err){}
+  try{ claimGuestReturns(JSON.parse(e.newValue)?.acct?.id); }catch(err){}
 });
-const RETURN_LEVELS=[DRIVE_LEVEL,REVERSE_LEVEL,BAY_LEVEL,GARAGE_LEVEL];
+const RETURN_LEVELS=NOVICE_PATH;
 function cleanReturns(raw){
   const valid={};
   for(const i of RETURN_LEVELS){
@@ -17452,23 +17525,21 @@ function progAll(){
       if(p.practice!==undefined && (!p.practice || typeof p.practice!=='object' || Array.isArray(p.practice))) delete p.practice;
       else if(p.practice){ const r=p.practice; r.n=+r.n||0; r.passed=+r.passed||0; r.clean=+r.clean||0; } }
     if(!r){
-      for(const key of Object.keys(localStorage)) if(key.startsWith(PENDING_GARAGE)) localStorage.removeItem(key);
-    }else if(acct && authRead()?.acct.id===acct.id){
-      const pending=Number(localStorage.getItem(PENDING_GARAGE+acct.id));
-      if(Number.isSafeInteger(pending) && pending>0){
-        const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
-        counts.l9=Math.max(counts.l9||0,pending);
+      for(const {guest,pending,confirmed} of RETURN_RESERVES){
+        if(localStorage.getItem(guest)) localStorage.removeItem(guest);
+        for(const k of Object.keys(localStorage)) if(k.startsWith(pending) || k.startsWith(confirmed)) localStorage.removeItem(k);
       }
-    }
-    /* Старая вкладка при входе стирает l9 из прогресса. Резерв может забрать
-       только вкладка с актуальным профилем, после записи привязки к аккаунту. */
-    const saved=localStorage.getItem(GUEST_GARAGE);
-    if(saved){
-      if(!r) localStorage.removeItem(GUEST_GARAGE);
-      else if(authRead()?.acct.id===acct?.id && Number.isSafeInteger(+saved) && +saved>0){
+    }else if(authRead()?.acct.id===acct?.id){
+      /* Старая вкладка при входе стирает незнакомые зачёты из прогресса. Резерв может забрать
+         только вкладка с актуальным профилем, после записи привязки к аккаунту. */
+      for(const reserve of RETURN_RESERVES){
+        const {key,guest,pending}=reserve;
+        const saved=Number(localStorage.getItem(guest));
+        const n=Math.max(Number.isSafeInteger(saved)?saved:0,acct?savedReturns(reserve,acct.id):0);
+        if(n<=0) continue;
         const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
-        counts.l9=Math.max(counts.l9||0,+saved);
-        if(acct && keepPendingGarage(counts.l9)) localStorage.removeItem(GUEST_GARAGE);
+        counts[key]=Math.max(counts[key]||0,n);
+        if(acct && saved>0 && keepReturn(pending+acct.id,counts[key])) localStorage.removeItem(guest);
       }
     }
     if(!progMigrated){ progMigrated=true;
@@ -17495,9 +17566,9 @@ function saveParking(a,name){
     if(Object.keys(a).length>200 || size>65536) return null;
     localStorage.setItem(PROG_KEY,raw);
   }catch(e){ return null; }
-  keepPendingGarage(a[RETURNS_KEY]?.l9);
-  if(a[RETURNS_KEY]?.l9 && !acct && !authRead()){
-    try{ localStorage.setItem(GUEST_GARAGE,String(a[RETURNS_KEY].l9)); }catch(e){}
+  if(a[RETURNS_KEY] && authRead()?.acct.id===acct?.id){
+    for(const {key,guest,pending} of RETURN_RESERVES)
+      keepReturn(acct?pending+acct.id:guest,a[RETURNS_KEY][key]);
   }
   syncSoon();
   return progOf(name,a);
@@ -17506,7 +17577,19 @@ function progReturn(){
   if(!RETURN_LEVELS.includes(game.li)) return null;
   const a=progAll(), key='l'+(game.li+1);
   const counters=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
-  counters[key]=(counters[key]||0)+1;
+  const current=authRead()?.acct.id, owner=game.returnOwner || acct?.id || current;
+  const reserve=RETURN_RESERVES.find(r=>r.key===key);
+  if(reserve && owner && (owner!==current || owner!==acct?.id)){
+    /* Вход в другой вкладке мог случиться между возвратом и финишем.
+       До обновления профиля этот зачёт принадлежит первому владельцу попытки. */
+    const pending=reserve.pending+owner;
+    let prior;
+    try{ prior=savedReturns(reserve,owner); }catch(e){ return null; }
+    const n=Math.max(current===owner?counters[key]||0:0,prior)+1;
+    if(!keepReturn(pending,n)) return null;
+    counters[key]=n;
+    if(current!==owner) return progOf(level.def.name,a);
+  }else counters[key]=(counters[key]||0)+1;
   if(!Number.isSafeInteger(counters[key])) return null;
   return saveParking(a,level.def.name);
 }
@@ -18432,7 +18515,6 @@ function simTick(dt){
       car.spin+=car.vel*s/CAR.wheelR; rem-=s;
     }
     if(!game.moved && Math.abs(car.vel)>0.5) game.moved=true;
-    if(game.lesson.mode==='cues' && !car.hand && !input.back && car.sel==='R' && angNorm(car.th-level.start.th)<-rad(2)) game.lesson.turned=true;
     if(driveSteps) anDriveTick();
     else if(game.noviceSteps) noviceTick();
     game.t+=dt; game.hitCd-=dt;

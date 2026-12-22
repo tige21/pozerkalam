@@ -91,9 +91,7 @@ async function lesson(){
   await gear(level===2?'R':'D');
   if(level===3 || level===4){
     if(level===4 || !one){
-      await prompt(/тормози у линии|у линии нажми пробел/i);
-      await wait(reaction);
-      await hold('back',300);
+      await prompt(mobile?/Я торможу. Жди команды R/i:/Я торможу. Жди команды$/i);
     }
     await prompt(/нажми (?:Enter|R).*назад/i);
     await screenshot();
@@ -128,56 +126,45 @@ async function lesson(){
   await hold('back',350);
 }
 async function parallel(){
-  const hand=async()=>{
-    const {x,y}=await targetPoint('#thand');
-    await page.touchscreen.tap(x,y);
+  const step=async re=>{
+    await prompt(re);
+    await screenshot();
+    await wait(reaction);
   };
-  const lock=async()=>{
-    if(mobile) await hand();
-    else await page.keyboard.down('Space');
-    await wait(350);
-  };
-  const roll=()=>mobile?hand():page.keyboard.up('Space');
-  await prompt(/нажми (?:Enter|D)/i);
+  await step(/нажми (?:Enter|D).*вперёд/i);
   await gear('D');
-  await prompt(/стоп!|тормози|нажми пробел/i);
-  await wait(150);
-  await lock();
-  await prompt(/(?:включи|нажми) (?:R|Enter)/i,4000);
+  await prompt(/я торможу/i);
+  await step(/нажми (?:Enter|R).*назад/i);
   await gear('R');
-  await prompt(/вправо/i,4000);
-  if(one) await hold('right',2000);
-  else await hold('right',()=>prompt(/отпусти (?:ручн|пробел|тормоз)/i,5000));
-  await roll();
-  await prompt(/руль прямо|выпрями|выровняй руль|прямо.*назад/i,7000);
-  await lock();
-  await hold('center',1200);
-  await roll();
-  await prompt(/влево/i,4000);
-  await lock();
-  await hold('left',2000);
-  await roll();
-  await prompt(/остановись|останови машину/i,7000);
-  await wait(140);
-  await lock();
-  await hold('center',1200);
-  if(!await finish.isVisible()){
-    await prompt(/вперёд|подровняйся/i,3000);
-    await gear('D');
-    await roll();
-    await prompt(/остановись полностью|в зоне\. остановись/i,3500);
-    await wait(150);
-    await hold('back',800);
+  await step(/держи.*вправо/i);
+  await hold('right',()=>prompt(/отпусти стрелку|остановлю на/i,5000));
+  await step(/держи (?:X|0)/i);
+  if(recover){
+    await hold('center',200);
+    await restore();
+    await step(/держи (?:X|0)/i);
   }
+  await hold('center',()=>prompt(/сдаём прямо/i,5000));
+  await step(/держи.*влево/i);
+  if(recover){
+    await hold('left',500);
+    await restore();
+    await step(/держи.*влево/i);
+  }
+  await hold('left',()=>prompt(/отпусти стрелку|поворачивает/i,5000));
+  await step(/держи (?:X|0)/i);
+  await hold('center',()=>prompt(/нажми (?:Enter|D).*вперёд/i,5000));
+  await wait(reaction);
+  await gear('D');
+  await step(/тормози пробелом|нажми тормоз/i);
+  await hold('back',350);
 }
 async function journey(){
   if(one){
     await click(button('menu:levels'));
     await click(page.locator('.pathcard').nth(one-1));
-    if(one!==5){
-      await click(page.locator('#pauseBtn'));
-      await click(button('guide'));
-    }
+    await click(page.locator('#pauseBtn'));
+    await click(button('guide'));
   }else{
     assert.match(await button('play').innerText(),/1 · Заезд в карман под 45°/);
     await click(button('play'));
@@ -188,13 +175,15 @@ async function journey(){
     else await lesson();
     await finish.waitFor();
     await screenshot();
+    if(n===2) assert.match(await coach.innerText(),/Выехал!/i);
     if(mobile) await finish.tap();
     else await page.keyboard.press('y');
     await button('next').waitFor();
     const heading=await page.locator('#overlay h1').innerText();
-    assert.match(heading,n===4 && recover?/Пройдено с помощью/i:new RegExp('^'+n+' ·'));
+    assert.match(heading,n>=4 && recover?/Пройдено с помощью/i:new RegExp('^'+n+' ·'));
     const result=await page.locator('#overlay .reshead + p').innerText();
     assert.match(result,/без касаний$/i);
+    if(!one && n===5) assert.match(await page.locator('#overlay').innerText(),/Все 5 заездов пройдены/i);
     assert.deepEqual(errors,[]);
     console.log('ok',n,result);
     if(!one && n!==5) await click(button('next'));
