@@ -289,7 +289,7 @@ for (const mode of ['denied', 'missing', 'throws']) {
 function mockApi(st) {
   st.n = st.n || 0;
   const tokens = () => { st.n++; return { access: 'h.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url') + '.s' + st.n, refresh: 'R' + st.n }; };
-  const account = () => ({ id: 'acc123456789', name: 'Егор Т.', avatar: st.avatar || null, providers: ['vk'],
+  const account = () => ({ id: st.accountId || 'acc123456789', name: 'Егор Т.', avatar: st.avatar || null, providers: ['vk'],
     payment_access: st.paymentAccess || 'closed' });
   return async (c) => {
     if (c.path === '/auth/start') {
@@ -1158,6 +1158,59 @@ let offerViewA = [], offerClickA = [];
     !local[0] && local[1]===1 && put?.body.data.__novice_returns_v1?.l9===1,JSON.stringify(local));
   await ctx.close();
 }
+
+async function legacyGarageLogin(switchUser){
+  const st={};
+  const {ctx,page,apiCalls}=await openGame({auth:['vk'],api:mockApi(st)});
+  const old=await ctx.newPage();
+  const legacy=process.env.DRIVE_LEGACY;
+  if(legacy){
+    const body=fs.readFileSync(legacy,'utf8').replace('</head>','<script>window.AUTH_PROVIDERS=["vk"]</script></head>');
+    await old.route(PAGE,r=>r.fulfill({contentType:'text/html',body}));
+  }
+  await old.goto(PAGE);
+  async function login(id){
+    st.accountId=id;
+    if(legacy){
+      await old.evaluate(async()=>{
+        if(acct) await authLogout();
+        authClaimed('vk',await apiRaw('/auth/claim','POST',{}));
+      });
+      await old.waitForFunction(id=>acct?.id===id && !syncBusy,id);
+    }else{
+      await old.evaluate(id=>{
+        localStorage.removeItem(AUTH_KEY);
+        localStorage.setItem(AUTH_KEY,JSON.stringify({acct:{id},refresh:'stub'}));
+        localStorage.setItem(PROG_KEY,'{}');
+      },id);
+    }
+    await page.waitForFunction(id=>authRead()?.acct.id===id && localStorage.getItem(PROG_KEY)==='{}',id);
+  }
+  async function reload(){
+    const start=apiCalls.length;
+    await page.reload();
+    await page.waitForFunction(id=>acct?.id===id && !syncBusy,st.accountId);
+    const local=await page.evaluate(()=>[progOf(LEVELS[8].name)?.returns,localStorage.getItem(GUEST_GARAGE),localStorage.getItem(PENDING_GARAGE)]);
+    const put=apiCalls.slice(start).find(c=>c.path==='/progress' && c.method==='PUT');
+    return {local,sent:put?.body.data.__novice_returns_v1?.l9,hasPut:!!put};
+  }
+  await page.evaluate(()=>{ loadLevel(8); hideOv(); game.restores=1; win(); });
+  await old.waitForFunction(()=>JSON.parse(localStorage.getItem(PROG_KEY))?.[RETURNS_KEY]?.l9===1);
+  await login('owner');
+  if(switchUser){
+    await login('other');
+    const other=await reload();
+    check('при смене аккаунта в старой вкладке другой игрок не получает зачёт (@acct-garage-legacy-login)',
+      other.hasPut && !other.sent && !other.local[0], JSON.stringify(other));
+    await login('owner');
+  }
+  const {sent,local}=await reload();
+  check('вход на прежней версии сохраняет гостевой зачёт гаража (@acct-garage-legacy-login)',
+    sent===1 && local[0]===1 && local[1]===null && local[2]===null, JSON.stringify({switchUser,sent,local}));
+  await ctx.close();
+}
+await legacyGarageLogin(false);
+await legacyGarageLogin(true);
 
 await browser.close();
 const failed = results.filter(r => !r.ok);

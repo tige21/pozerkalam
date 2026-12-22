@@ -17402,11 +17402,24 @@ function drawIdealPath(){
 const PROG_KEY='trainer_progress';
 const RETURNS_KEY='__novice_returns_v1';
 const GUEST_GARAGE='pz_guest_l9', PENDING_GARAGE='pz_pending_l9';
-function keepPendingGarage(n){
-  if(acct && Number.isSafeInteger(n) && n>0){
-    try{ localStorage.setItem(PENDING_GARAGE,JSON.stringify([acct.id,n])); }catch(e){}
-  }
+function keepPendingGarage(n,id=acct?.id){
+  if(typeof id!=='string' || !id || !Number.isSafeInteger(n) || n<=0) return false;
+  try{
+    localStorage.setItem(PENDING_GARAGE,JSON.stringify([id,n]));
+    return true;
+  }catch(e){ return false; }
 }
+/* Старая вкладка может сменить аккаунт до перезагрузки новой. Владельца
+   определяет первый вход после гостевого заезда, а не последний перед загрузкой. */
+window.addEventListener('storage',e=>{
+  if(e.key!==AUTH_KEY || e.oldValue || !e.newValue) return;
+  try{
+    const n=Number(localStorage.getItem(GUEST_GARAGE));
+    const id=JSON.parse(e.newValue)?.acct?.id;
+    if(n && id && localStorage.getItem(PROG_KEY) && keepPendingGarage(n,id))
+      localStorage.removeItem(GUEST_GARAGE);
+  }catch(err){}
+});
 const RETURN_LEVELS=[DRIVE_LEVEL,REVERSE_LEVEL,BAY_LEVEL,GARAGE_LEVEL];
 function cleanReturns(raw){
   const valid={};
@@ -17438,24 +17451,26 @@ function progAll(){
       p.n=+p.n||0; p.clean=+p.clean||0;
       if(p.practice!==undefined && (!p.practice || typeof p.practice!=='object' || Array.isArray(p.practice))) delete p.practice;
       else if(p.practice){ const r=p.practice; r.n=+r.n||0; r.passed=+r.passed||0; r.clean=+r.clean||0; } }
-    /* Старая вкладка удаляет l9 при записи. У гостя нет серверного максимума. */
-    const saved=localStorage.getItem(GUEST_GARAGE);
-    if(saved){
-      if(!r || acct || authRead()) localStorage.removeItem(GUEST_GARAGE);
-      else if(Number.isSafeInteger(+saved) && +saved>0){
-        const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
-        counts.l9=Math.max(counts.l9||0,+saved);
-      }
-    }
     if(!r) localStorage.removeItem(PENDING_GARAGE);
     else if(acct){
       try{
         const pending=JSON.parse(localStorage.getItem(PENDING_GARAGE));
-        if(Array.isArray(pending) && pending[0]===acct.id && Number.isSafeInteger(pending[1]) && pending[1]>0){
+        if(Array.isArray(pending) && pending[0]===acct.id && authRead()?.acct.id===acct.id && Number.isSafeInteger(pending[1]) && pending[1]>0){
           const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
           counts.l9=Math.max(counts.l9||0,pending[1]);
         }
       }catch(e){}
+    }
+    /* Старая вкладка при входе стирает l9 из прогресса. Резерв может забрать
+       только вкладка с актуальным профилем, после записи привязки к аккаунту. */
+    const saved=localStorage.getItem(GUEST_GARAGE);
+    if(saved){
+      if(!r) localStorage.removeItem(GUEST_GARAGE);
+      else if(authRead()?.acct.id===acct?.id && Number.isSafeInteger(+saved) && +saved>0){
+        const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
+        counts.l9=Math.max(counts.l9||0,+saved);
+        if(acct && keepPendingGarage(counts.l9)) localStorage.removeItem(GUEST_GARAGE);
+      }
     }
     if(!progMigrated){ progMigrated=true;
       let ch=false;
