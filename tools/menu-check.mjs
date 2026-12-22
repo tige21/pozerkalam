@@ -509,16 +509,114 @@ await guard('app-menu-play-target', async () => {
     localStorage.setItem('trainer_last', LEVELS[4].name); prog([LEVELS[4].name]);
     menuGo('main'); out.label = document.querySelector('#overlay .mm-play span').textContent;
     doAct('play'); out.opened = game.li; out.saved = localStorage.getItem('trainer_last');
-    out.names = { l5: LEVELS[5].name }; out.P = P;
+    out.savedName = LEVELS[5].name; out.P = P;
     out.firstFree = LEVELS.findIndex((l, i) => !P.includes(i) && !l.custom);
     return out;
   });
   const P = r.P || [];
   const ok = P.length === 5 && r.fresh === P[0] && r.tab === 'start' && r.unpassed === 4 && r.passed === 5 && r.skip === 6 && r.gone === P[0]
     && r.path2 === P[1] && r.next2 === P[1] && r.after === r.firstFree && r.tabDone === 'другая'
-    && r.label === r.names.l5 && r.opened === 5 && r.saved === r.names.l5;
+    && r.label === '9 · Выезд из плотного ряда' && r.opened === 5 && r.saved === r.savedName;
   check('«Играть»: новичок — путь новичка (первый шаг, вкладка «С чего начать», «Следующий» по пути), непройденный — снова он, после пройденного — первый непройденный (@app-menu-play-target)', ok, JSON.stringify(r));
   await p.close();
+});
+
+await guard('app-menu-level-numbers', async () => {
+  const p = await open({ width: 1280, height: 720 });
+  const errors = await p.evaluate(() => {
+    const titles = ['Заезд в карман под 45°', 'Выезд из тупика задним ходом',
+      'Задним ходом в перпендикулярный карман', 'Косой гараж во дворе', 'Параллельная парковка справа',
+      'Разворот в три приёма', 'Змейка в узком проезде', 'Заезд в гараж со двора',
+      'Выезд из плотного ряда', 'Параллельная парковка слева', 'Карман вплотную между двумя'];
+    const errors = [];
+    function expect(selector, n, suffix = '') {
+      const shown = document.querySelector(selector)?.textContent;
+      if (shown !== n + ' · ' + titles[n-1] + suffix) errors.push([selector, n, shown]);
+    }
+    expect('.mm-play span', 1);
+    menuGo('levels', 'yard');
+    const cards = [...document.querySelectorAll('.lvgrid[data-tab="yard"] .lvcard')];
+    if (!cards[0].classList.contains('on')) errors.push(['выделена не первая карточка']);
+    titles.forEach((title, i) => {
+      const card = cards[i];
+      if (parseInt(card.querySelector('.n').textContent) !== i+1 || card.querySelector('.t').textContent !== title)
+        errors.push(['карточка', i+1, card.innerText]);
+    });
+    for (let n = 1; n <= 9; n++) {
+      menuGo('main');
+      menuGo('levels', 'yard');
+      window.dispatchEvent(new KeyboardEvent('keydown', {code: 'Digit' + n}));
+      if (menu.scr) errors.push(['не открылся уровень с клавиши', n]);
+      expect('#lvlName', n);
+      if (!$('lvlIdx').textContent.startsWith('уровень ' + n + ' /')) errors.push(['счётчик', n]);
+    }
+    menuGo('main');
+    localStorage.removeItem('trainer_last');
+    doAct('play');
+    menuGo('pause');
+    expect('#overlay h1', 1);
+    doAct('task');
+    expect('#overlay h1', 1);
+    doAct('resume');
+    for (let n = 1; n <= 10; n++) {
+      expect('#lvlName', n);
+      if (fbCtx().level !== $('lvlName').textContent) errors.push(['номер в отзыве', n]);
+      if (n === 10) {
+        doAct('task');
+        const task = document.querySelector('#overlay').textContent;
+        if (/уровню 1\b/i.test(task)) errors.push(['устаревшая ссылка на первый карман']);
+        doAct('resume');
+      }
+      win();
+      expect('#overlay h1', n, ' — зачёт');
+      expect('.nextname', n+1);
+      if (n < 10) doAct('next');
+    }
+    return errors;
+  });
+  check('На экране и на клавиатуре парковки идут с 1 по 10 (@app-menu-level-numbers)', !errors.length, JSON.stringify(errors));
+});
+
+await guard('app-menu-level-resume', async () => {
+  const p = await open({ width: 844, height: 390, touch: true });
+  await p.evaluate(() => {
+    localStorage.setItem('trainer_progress', JSON.stringify({'7 · Заезд в карман под 45°': {n: 2, clean: 1, best: 23}}));
+    localStorage.setItem('trainer_last', '9 · Косой гараж во дворе');
+  });
+  await p.reload();
+  const r = await p.evaluate(() => {
+    const play = document.querySelector('.mm-play span').textContent;
+    menuGo('levels', 'yard');
+    const card = document.querySelector('.lvgrid[data-tab="yard"] .lvcard');
+    const passed = card.classList.contains('pass') && card.querySelector('.d').textContent.includes('23');
+    const selected = document.querySelector('.lvgrid[data-tab="yard"] .lvcard.on .n')?.textContent;
+    doAct('play');
+    const opened = $('lvlName').textContent;
+    win();
+    const next = document.querySelector('.nextname').textContent;
+    const saved = JSON.parse(localStorage.getItem('trainer_progress'));
+    return {play, passed, selected, opened, next, wins: saved['9 · Косой гараж во дворе']?.n};
+  });
+  check('После обновления сохранены рекорд и последний заезд (@app-menu-level-resume)',
+    r.play === '4 · Косой гараж во дворе' && r.opened === r.play && r.selected === '4' && r.passed && r.wins === 1 &&
+    r.next === '5 · Параллельная парковка справа', JSON.stringify(r));
+});
+
+await guard('app-menu-level-fit', async () => {
+  const p = await open({ width: 568, height: 320 }, { touch: true });
+  const errors = await p.evaluate(() => {
+    const errors = [];
+    for (const l of LEVELS.slice(0, 10)) {
+      localStorage.setItem('trainer_last', l.name);
+      menuGo('main');
+      const label = document.querySelector('.mm-play span');
+      const link = document.querySelector('.mm-foot button');
+      if (label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1 ||
+          link.getBoundingClientRect().bottom > innerHeight + 1) errors.push(label.textContent);
+    }
+    return errors;
+  });
+  check('Название на кнопке «Играть» помещается на 568×320 (@app-menu-level-fit)', !errors.length, JSON.stringify(errors));
 });
 
 /* ---------- машина на подиуме ---------- */
@@ -637,6 +735,60 @@ await guard('app-menu-player-vehicle', async () => {
     bad.length === 0, bad.join(' | '));
 });
 
+await guard('app-novice-returning',async()=>{
+  const bad=[];
+  for(const [width,height] of [[568,320],[667,375],[1280,720]]){
+    const touch=width<1000;
+    const p=await open({width,height},{touch});
+    await p.evaluate(()=>openLevel(9,'pick'));
+    await p.reload();
+    await p.locator('#overlay [data-act="play"]').click();
+    for(const n of [10,2,9]){
+      if(n!==10) await p.evaluate(n=>openLevel(n-1,'pick'),n);
+      const state=await p.evaluate(()=>{
+        updateHUD();
+        const el=$('coach').querySelector('[data-guide]'),r=el?.getBoundingClientRect(),cmd=$('coach').querySelector('.cm');
+        return {n:game.li+1,mode:game.lesson.mode,gear:car.sel,cmd:cmd.innerText,ok:!!r && r.height>=34 &&
+          el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) && cmd.scrollWidth<=cmd.clientWidth+1 &&
+          [...$('hint').children].every(row=>row.scrollWidth<=row.clientWidth+1)};
+      });
+      if(state.n!==n || state.mode!=='manual' || state.gear!=='P' || !state.ok ||
+          !state.cmd.includes(touch?(n===10?'R':'D'):'Enter')){bad.push({width,n,state});continue}
+      const choice=p.locator('#coach [data-guide]');
+      if(touch) await choice.tap(); else await choice.click();
+      if(!await p.evaluate(()=>game.lesson.mode==='guided' && !car.vel && car.sel==='P')) bad.push({width,n,choice:false});
+      await p.locator('#coach .drive-skip').click();
+      if(!await p.evaluate(()=>!driveGuide && !$('coach').querySelector('[data-guide]'))) bad.push({width,n,skip:false});
+    }
+    await p.close();
+  }
+  check('помощь до движения после перезагрузки и ручного выбора (@app-novice-returning)',!bad.length,JSON.stringify(bad));
+});
+
+await guard('app-novice-restart-key',async()=>{
+  const bad=[];
+  for(const touch of [false,true]){
+    const p=await open(touch?{width:568,height:320}:{width:1280,height:720},{touch});
+    const state=await p.evaluate(()=>{
+      openLevel(9,'pick'); doAct('pause'); doAct('guide'); selectGear('R');
+      for(let i=0;i<1200&&!canRestore();i++) simTick(1/60);
+      doAct('pause');
+      const btn=act=>ovCard.querySelector('[data-act="'+act+'"]');
+      const back=btn('restore'),reset=btn('restart');
+      return {text:reset?.innerText,back:back?.innerText,
+        distinct:!!back && getComputedStyle(back).backgroundColor!==getComputedStyle(reset).backgroundColor};
+    });
+    if(!state.distinct || state.back!=='С последнего шага' || state.text!==(touch?'Заново':'Заново (R)')) bad.push({touch,state});
+    if(touch){
+      await p.locator('#overlay [data-act="restart"]').tap();
+      await p.locator('#tgear [data-gear="R"]').tap();
+    }else await p.keyboard.press('r');
+    if(!await p.evaluate(touch=>!paused && !canRestore() && !game.restores && car.sel===(touch?'R':'P'),touch)) bad.push({touch,action:false});
+    await p.close();
+  }
+  check('отличимые возврат и повтор, R на ПК и телефоне (@app-novice-restart-key)',!bad.length,JSON.stringify(bad));
+});
+
 await guard('app-novice-fade',async()=>{
   const p=await open({width:568,height:320},{touch:true});
   const r=await p.evaluate(()=>{
@@ -646,21 +798,16 @@ await guard('app-novice-fade',async()=>{
     states.push(!driveGuide);
     beginLesson('guided','first');
     for(let i=0;i<3;i++){next();states.push([game.li+1,game.lesson.mode])}
-    const cue=(u,g,v=0)=>{
-      setBody(u,-.35,rad(270));car.sel=g;car.gear=g==='R'?-1:1;
-      car.vel=v;game.moved=true;curPhase=null;phaseTick(0);updateHUD();
-      const el=$('coach').querySelector('.cm');
-      return [el.scrollWidth<=el.clientWidth+1,...[...document.querySelectorAll('.shift-cue,.drive-cue')].map(e=>e.dataset.hold||e.dataset.gear)];
-    };
-    states.push(cue(2,'R',-.4),cue(2,'R'),cue(-6.3,'D',1),cue(-6.3,'D'),cue(-6.3,'R'),cue(-8.5,'D'));
+    updateHUD();
+    states.push(!!document.querySelector('.drive-cue[data-gear=D]'));
     next();selectGear('D');holdInput('fwd');
     for(let k=0;k<60;k++)simTick(1/60);
     updateHUD();
     states.push([game.li+1,game.lesson.mode,!driveGuide,car.vel>CAR.creep,!document.querySelector('.shift-cue,.drive-cue')]);
-    openLevel(8,'pick');states.push(cue(-6.3,'D'));
+    openLevel(8,'pick');states.push(!driveGuide && canGuide());
     return states;
   });
-  const expected=[true,[10,'guided'],[2,'slow'],[9,'cues'],[true,'back'],[true,'D'],[true,'back'],[true,'R'],[true,'left'],[true,'R'],[1,'manual',true,true,true],[true]];
+  const expected=[true,[10,'guided'],[2,'slow'],[9,'guided'],true,[1,'cues',true,true,true],true];
   check('подсветка в гараже и самостоятельная парковка (@app-novice-fade)',JSON.stringify(r)===JSON.stringify(expected),JSON.stringify(r));
 });
 
@@ -682,7 +829,11 @@ await guard('app-novice-record',async()=>{
       return ok && after.n===(old?5:2) && after.clean===(old?3:1) && after.best===28 &&
         progAll()[name].n===(old?4:1) && progAll().__novice_returns_v1.l7===1;
     };
-    return [run(false),run(true)];
+    const checks=[];
+    openLevel(8,'pick');game.restores=2;win();
+    checks.push(progOf(level.def.name)?.n===1 && profStats().passed===1 && nextLevel(8)===0);
+    localStorage.removeItem(PROG_KEY);progAll();
+    return [...checks,run(false),run(true)];
   });
   await p.reload();
   const after=await p.evaluate(()=>[progOf(LEVELS[6].name).n,playTarget().i]);

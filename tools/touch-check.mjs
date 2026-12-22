@@ -53,6 +53,88 @@ check('«графика: максимум» держит уровень каче
    накрыты кнопками ≡ и ⟲, потому что их смещения считали ряд по четырём буквам передач,
    а плиток в нём шесть */
 const sizes = [[568, 320], [667, 375], [740, 360], [844, 390], [932, 430]];
+const stopBad=[], mirrorBad=[], shortBad=[];
+for(const [width,height] of [...sizes,[1280,720],[1536,864]]){
+  const phone=width<1000;
+  const p=await browser.newPage({viewport:{width,height},deviceScaleFactor:phone?2:1,isMobile:phone,hasTouch:phone});
+  await p.goto(url);
+  await p.locator('#overlay [data-act="play"]').click();
+  await p.addStyleTag({content:'#coach{transition:none}'});
+  const r=await p.evaluate(()=>{
+    const stop=[],mirror=[],text=fillTextC;
+    let pill;
+    fillTextC=(t,x,y)=>{
+      if(t===level.marks.stop.label) pill=labelBoxes.at(-1);
+      text(t,x,y);
+    };
+    for(const scale of MIR_SCALES){
+      opt.mirScale=scale;
+      updateHUD();render(.016);pill=null;render(.016);
+      const rects=mirrorRects(),coach=$('coach').getBoundingClientRect();
+      const widgets=[...Object.values(rects),{x:coach.x,y:coach.y,w:coach.width,h:coach.height},
+        MOB?{x:8,y:5,w:100,h:100}:{x:W-238,y:H-238,w:222,h:222}];
+      if(!pill || widgets.some(r=>pill.x+pill.w/2>r.x && pill.x-pill.w/2<r.x+r.w &&
+          pill.y+pill.h>r.y && pill.y<r.y+r.h)) stop.push({scale,pill});
+      for(const [kind,r] of Object.entries(rects)){
+        const b=mirrorBuf(r,kind);
+        b.g.fillStyle='#fff';b.g.fillRect(0,0,b.w,b.h);b.fresh=true;
+        renderMirror(r,kind,false,true);
+        const d=ctx.getImageData(Math.round((r.x+4)*DPR),Math.round((r.y+4)*DPR),
+          Math.floor(30*DPR),Math.floor(10*DPR)).data;
+        const lum=[];
+        for(let i=1;i<d.length;i+=4) lum.push(d[i]);
+        if(!mirrorLabel(kind) || Math.max(...lum)<160 || lum.filter(v=>v<105).length<lum.length*.45)
+          mirror.push({scale,kind});
+      }
+    }
+    return {stop,mirror};
+  });
+  if(r.stop.length) stopBad.push({width,bad:r.stop});
+  if(r.mirror.length) mirrorBad.push({width,bad:r.mirror});
+  if(!phone) for(const guided of [false,true]){
+    const bad=await p.evaluate(guided=>{
+      opt.mirScale=1;
+      openLevel(0,'pick');selectGear('D');updateHUD();layoutHint();
+      openLevel(8,'pick');
+      if(guided) beginLesson('guided','chain');
+      selectGear('D');updateHUD();layoutHint();
+      const conflicts=[],text=fillTextC;
+      let seen=0;
+      fillTextC=(t,x,y)=>{
+        if(t.includes('дальняя стойка')){
+          seen++;
+          const b=labelBoxes.at(-1),hint=$('hint').getBoundingClientRect();
+          if(b.x-b.w/2<hint.right && b.x+b.w/2>hint.left && b.y<hint.bottom && b.y+b.h>hint.top)
+            conflicts.push([b.x,b.y]);
+        }
+        text(t,x,y);
+      };
+      for(let f=0;f<360;f++){
+        simTick(1/20);
+        if(f%4===0){updateHUD();render(.05)}
+      }
+      fillTextC=text;
+      return {seen,conflicts};
+    },guided);
+    if(!bad.seen || bad.conflicts.length) stopBad.push({width,guided,bad});
+  }
+  if(phone){
+    const hint=await p.evaluate(()=>{
+      openLevel(0,'pick');
+      const g=level.goal;
+      setBody(g.u,g.v,g.th);selectGear('R');car.vel=-.7;
+      simTick(1/60);updateHUD();
+      const el=$('coach').querySelector('.cm');
+      return {text:el.innerText,overflow:el.scrollWidth-el.clientWidth};
+    });
+    if(!/остановись/i.test(hint.text) || hint.overflow>1) shortBad.push({width,hint});
+  }
+  await p.close();
+}
+check('стоп-линия № 1 и дальняя стойка № 4 видны рядом с подсказками (@app-first-drive-stop-label)',!stopBad.length,JSON.stringify(stopBad));
+check('подписи зеркал на светлом фоне (@app-hud-mirror-label)',!mirrorBad.length,JSON.stringify(mirrorBad));
+check('команда остановки в зоне видна целиком (@app-finish-short)',!shortBad.length,JSON.stringify(shortBad));
+
 const layoutBad = [];
 for (const [W, H] of sizes) {
   const p2 = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });

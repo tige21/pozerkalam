@@ -259,7 +259,7 @@ for (const mode of ['denied', 'missing', 'throws']) {
   const s2 = await rbEvents(page, 'level_start');
   await page.evaluate(() => { showLevelPick(); document.querySelector('.lvcard[data-lvl="4"]').click(); });
   const s3 = await rbEvents(page, 'level_start');
-  await page.evaluate(() => { pressKey('Digit2'); });
+  await page.evaluate(() => { pressKey('Digit3'); });
   const s4 = await rbEvents(page, 'level_start');
   check('level_start шлёт игрок, а не загрузка: старт страницы, смена потока и режима экзамена молчат (@an-level-start-once)',
     startsBoot === 0 && s1.length === 1 && s1[0].li === 1 && s1[0].via === 'start' && s2.length === 1
@@ -962,9 +962,9 @@ let offerViewA = [], offerClickA = [];
       openLevel(LEVELS.length - 1, 'pick'); game.hits = 0; game.t = 20; win();
     });
     await page.locator('#overlay [data-act="next"]').click();
-    const customNext = await page.evaluate(() => ({ li: game.li, wall: !!ovCard.querySelector('.paywall') }));
+    const customNext = await page.evaluate(() => ({ name: $('lvlName').textContent, wall: !!ovCard.querySelector('.paywall') }));
     check('после последнего пользовательского уровня сохраняется переход к первому (@acct-custom-next-order)',
-      customNext.li === 0 && !customNext.wall, JSON.stringify(customNext));
+      customNext.name === '1 · Заезд в карман под 45°' && !customNext.wall, JSON.stringify(customNext));
     await ctx.close();
   }
   const guest = await openGame({ auth, protectedBuild, api: mockApi({}), storage: { pz_grand: '1' } });
@@ -1122,18 +1122,40 @@ let offerViewA = [], offerClickA = [];
 
 {
   const st={};
-  const {ctx,page,apiCalls}=await openGame({auth:['vk','yandex'],api:mockApi(st),storage:{...LOGGED,trainer_progress:JSON.stringify({__novice_returns_v1:{l7:1}})}});
+  const {ctx,page,apiCalls}=await openGame({auth:['vk','yandex'],api:mockApi(st),storage:{...LOGGED,trainer_progress:JSON.stringify({__novice_returns_v1:{l7:1,l9:2}})}});
   await page.waitForTimeout(800);
   const name=await page.evaluate(()=>LEVELS[6].name);
   st.server={[name]:{n:1,clean:1,best:31.4,bestHits:0}};
   const r=await page.evaluate(async name=>{
     await syncNow('test');await syncNow('test');
-    return [progPassed(name),progOf(name)?.n,progOf(name)?.best,progOf(name)?.clean,profStats().passed];
+    return [progPassed(name),progOf(name)?.n,progOf(name)?.best,progOf(name)?.clean,profStats().passed,progOf(LEVELS[8].name)?.n];
   },name);
   const puts=apiCalls.filter(c=>c.path==='/progress');
   const data=puts.at(-1)?.body.data;
-  check('обмен не удваивает зачёт после возврата (@acct-novice-sync)',r.join(',')==='true,2,31.4,1,1' &&
+  check('обмен не удваивает зачёт после возврата (@acct-novice-sync)',r.join(',')==='true,2,31.4,1,2,2' && data?.__novice_returns_v1?.l9===2 &&
     data?.__novice_returns_v1?.l7===1 && data[name]?.n===1,JSON.stringify(r));
+  await ctx.close();
+}
+
+{
+  const {ctx,page,apiCalls}=await openGame({auth:['vk','yandex'],api:mockApi({}),storage:LOGGED});
+  await page.waitForFunction(()=>acct && !syncBusy);
+  const local=await page.evaluate(async()=>{
+    loadLevel(8); hideOv(); game.restores=1; win();
+    const legacy=JSON.parse(localStorage.getItem(PROG_KEY));
+    delete legacy.__novice_returns_v1;
+    localStorage.setItem(PROG_KEY,JSON.stringify(legacy));
+    const owner=acct.id;
+    acct.id='other';
+    const leaked=!!progOf(level.def.name);
+    acct.id=owner;
+    const count=progOf(level.def.name)?.returns;
+    await syncNow('test');
+    return [leaked,count];
+  });
+  const put=apiCalls.filter(c=>c.path==='/progress').at(-1);
+  check('запись из старой вкладки до первого обмена (@acct-novice-sync)',
+    !local[0] && local[1]===1 && put?.body.data.__novice_returns_v1?.l9===1,JSON.stringify(local));
   await ctx.close();
 }
 

@@ -434,6 +434,17 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(again['rev'], 3)
         self.assertEqual(self.call('GET', '/progress', token=tok)[1]['data'], out['data'])
 
+    def test_garage_returns_survive_legacy_put(self):
+        tok = self.login()['access']
+        key = '__novice_returns_v1'
+        old = {key: {'l2': 1}, '9 · Гараж': {'n': 2, 'best': 23.5}}
+        new = {key: {'l9': 1}}
+        for data in (old, new, new, old):
+            status, response, _ = self.call('PUT', '/progress', {'data': data}, tok)
+            self.assertEqual(status, 200)
+        self.assertEqual(response['data'][key], {'l2': 1, 'l9': 1})
+        self.assertEqual(response['data']['9 · Гараж'], old['9 · Гараж'])
+
     def test_progress_validation(self):
         tok = self.login()['access']
         self.assertEqual(self.call('PUT', '/progress', {'data': [1, 2]}, tok)[0], 400)
