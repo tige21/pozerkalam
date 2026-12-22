@@ -1190,7 +1190,7 @@ async function legacyGarageLogin(switchUser){
     const start=apiCalls.length;
     await page.reload();
     await page.waitForFunction(id=>acct?.id===id && !syncBusy,st.accountId);
-    const local=await page.evaluate(()=>[progOf(LEVELS[8].name)?.returns,localStorage.getItem(GUEST_GARAGE),localStorage.getItem(PENDING_GARAGE)]);
+    const local=await page.evaluate(()=>[progOf(LEVELS[8].name)?.returns,localStorage.getItem(GUEST_GARAGE),Object.keys(localStorage).filter(k=>k.startsWith(PENDING_GARAGE))]);
     const put=apiCalls.slice(start).find(c=>c.path==='/progress' && c.method==='PUT');
     return {local,sent:put?.body.data.__novice_returns_v1?.l9,hasPut:!!put};
   }
@@ -1202,11 +1202,18 @@ async function legacyGarageLogin(switchUser){
     const other=await reload();
     check('при смене аккаунта в старой вкладке другой игрок не получает зачёт (@acct-garage-legacy-login)',
       other.hasPut && !other.sent && !other.local[0], JSON.stringify(other));
+    await page.evaluate(async()=>{
+      loadLevel(8); hideOv(); game.restores=1; win();
+      await syncNow('progress');
+    });
+    const own=apiCalls.filter(c=>c.path==='/progress' && c.method==='PUT').at(-1);
+    check('второй игрок подтвердил свой зачёт гаража (@acct-garage-legacy-login)',
+      own?.body.data.__novice_returns_v1?.l9===1);
     await login('owner');
   }
   const {sent,local}=await reload();
   check('вход на прежней версии сохраняет гостевой зачёт гаража (@acct-garage-legacy-login)',
-    sent===1 && local[0]===1 && local[1]===null && local[2]===null, JSON.stringify({switchUser,sent,local}));
+    sent===1 && local[0]===1 && local[1]===null && local[2].length===0, JSON.stringify({switchUser,sent,local}));
   await ctx.close();
 }
 await legacyGarageLogin(false);

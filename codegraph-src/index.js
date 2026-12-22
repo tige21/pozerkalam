@@ -15287,7 +15287,7 @@ async function syncNow(why, keepalive){
   clearTimeout(syncTimer);
   syncBusy=true; syncDirty=false;
   let sent=null; try{ sent=localStorage.getItem(PROG_KEY); }catch(e){}
-  const local=progAll();
+  const owner=acct.id, local=progAll();
   try{
     const r=await apiFetch('/progress','PUT',{data:local},{keepalive:!!keepalive});
     if(r.status===200 && r.json.data && typeof r.json.data==='object' && !Array.isArray(r.json.data)){
@@ -15297,8 +15297,8 @@ async function syncNow(why, keepalive){
       if(cur!==sent){ syncSoon(); return; }
       try{
         localStorage.setItem(PROG_KEY, JSON.stringify(r.json.data));
-        const pending=JSON.parse(localStorage.getItem(PENDING_GARAGE));
-        if(pending?.[0]===acct?.id && r.json.data[RETURNS_KEY]?.l9>=pending[1]) localStorage.removeItem(PENDING_GARAGE);
+        const key=PENDING_GARAGE+owner, pending=Number(localStorage.getItem(key));
+        if(pending>0 && r.json.data[RETURNS_KEY]?.l9>=pending) localStorage.removeItem(key);
       }catch(e){}
       console.info('[sync] '+why+': уровней '+Object.keys(local).length+' → '+Object.keys(r.json.data).length+', rev '+r.json.rev);
       acctRerender();
@@ -17401,11 +17401,11 @@ function drawIdealPath(){
 /* прогресс: без него нет цикла повторения, а повторение и есть обучение */
 const PROG_KEY='trainer_progress';
 const RETURNS_KEY='__novice_returns_v1';
-const GUEST_GARAGE='pz_guest_l9', PENDING_GARAGE='pz_pending_l9';
+const GUEST_GARAGE='pz_guest_l9', PENDING_GARAGE='pz_pending_l9:';
 function keepPendingGarage(n,id=acct?.id){
   if(typeof id!=='string' || !id || !Number.isSafeInteger(n) || n<=0) return false;
   try{
-    localStorage.setItem(PENDING_GARAGE,JSON.stringify([id,n]));
+    localStorage.setItem(PENDING_GARAGE+id,String(n));
     return true;
   }catch(e){ return false; }
 }
@@ -17451,15 +17451,14 @@ function progAll(){
       p.n=+p.n||0; p.clean=+p.clean||0;
       if(p.practice!==undefined && (!p.practice || typeof p.practice!=='object' || Array.isArray(p.practice))) delete p.practice;
       else if(p.practice){ const r=p.practice; r.n=+r.n||0; r.passed=+r.passed||0; r.clean=+r.clean||0; } }
-    if(!r) localStorage.removeItem(PENDING_GARAGE);
-    else if(acct){
-      try{
-        const pending=JSON.parse(localStorage.getItem(PENDING_GARAGE));
-        if(Array.isArray(pending) && pending[0]===acct.id && authRead()?.acct.id===acct.id && Number.isSafeInteger(pending[1]) && pending[1]>0){
-          const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
-          counts.l9=Math.max(counts.l9||0,pending[1]);
-        }
-      }catch(e){}
+    if(!r){
+      for(const key of Object.keys(localStorage)) if(key.startsWith(PENDING_GARAGE)) localStorage.removeItem(key);
+    }else if(acct && authRead()?.acct.id===acct.id){
+      const pending=Number(localStorage.getItem(PENDING_GARAGE+acct.id));
+      if(Number.isSafeInteger(pending) && pending>0){
+        const counts=a[RETURNS_KEY]||(a[RETURNS_KEY]={});
+        counts.l9=Math.max(counts.l9||0,pending);
+      }
     }
     /* Старая вкладка при входе стирает l9 из прогресса. Резерв может забрать
        только вкладка с актуальным профилем, после записи привязки к аккаунту. */
