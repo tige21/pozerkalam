@@ -743,7 +743,7 @@ await guard('app-novice-returning',async()=>{
     await p.evaluate(()=>openLevel(9,'pick'));
     await p.reload();
     await p.locator('#overlay [data-act="play"]').click();
-    for(const n of [10,2,9]){
+    for(const n of [10,2,9,1]){
       if(n!==10) await p.evaluate(n=>openLevel(n-1,'pick'),n);
       const state=await p.evaluate(()=>{
         updateHUD();
@@ -803,12 +803,31 @@ await guard('app-novice-fade',async()=>{
     next();selectGear('D');holdInput('fwd');
     for(let k=0;k<60;k++)simTick(1/60);
     updateHUD();
-    states.push([game.li+1,game.lesson.mode,!driveGuide,car.vel>CAR.creep,!document.querySelector('.shift-cue,.drive-cue')]);
+    states.push([game.li+1,game.lesson.mode,driveGuide==='roll',car.vel>0 && car.vel<=CAR.creep,!document.querySelector('.shift-cue,.drive-cue')]);
     openLevel(8,'pick');states.push(!driveGuide && canGuide());
     return states;
   });
-  const expected=[true,[10,'guided'],[2,'slow'],[9,'guided'],true,[1,'cues',true,true,true],true];
-  check('подсветка в гараже и самостоятельная парковка (@app-novice-fade)',JSON.stringify(r)===JSON.stringify(expected),JSON.stringify(r));
+  const expected=[true,[10,'guided'],[2,'slow'],[9,'guided'],true,[1,'guided',true,true,true],true];
+  check('инструктор в гараже и на параллельной парковке (@app-novice-fade)',JSON.stringify(r)===JSON.stringify(expected),JSON.stringify(r));
+});
+
+await guard('app-novice-complete',async()=>{
+  const p=await open({width:568,height:320},{touch:true});
+  const result=await p.evaluate(()=>{
+    const finish=()=>{
+      openLevel(0,'pick');
+      game.t=30;
+      win();
+      return /Поздравляю! Все 5 заездов пройдены/.test(ovCard.innerText);
+    };
+    const early=finish();
+    localStorage.removeItem(PROG_KEY);
+    for(const i of [6,9,1,8]) progAdd(LEVELS[i].name,30,0);
+    const complete=finish();
+    doAct('next');
+    return {early,complete,next:levelNumber(game.li)};
+  });
+  check('поздравление после всех пяти заездов (@app-novice-complete)',!result.early&&result.complete&&result.next===6,JSON.stringify(result));
 });
 
 await guard('app-novice-record',async()=>{

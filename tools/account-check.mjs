@@ -1137,14 +1137,38 @@ let offerViewA = [], offerClickA = [];
   await ctx.close();
 }
 
-{
+async function legacyPage(ctx,legacy){
+  const old=await ctx.newPage();
+  if(legacy){
+    const body=fs.readFileSync(legacy,'utf8').replace('</head>','<script>window.AUTH_PROVIDERS=["vk"]</script></head>');
+    await old.route(PAGE,r=>r.fulfill({contentType:'text/html',body}));
+  }
+  await old.goto(PAGE);
+  return old;
+}
+
+const returnCases=[
+  {li:8,key:'l9',legacy:process.env.DRIVE_LEGACY,code:'@acct-garage-legacy-login'},
+  {li:0,key:'l1',legacy:process.env.PARALLEL_LEGACY,code:'@acct-parallel-legacy-login'}
+];
+for(const {li,key,legacy} of returnCases){
   const {ctx,page,apiCalls}=await openGame({auth:['vk','yandex'],api:mockApi({}),storage:LOGGED});
   await page.waitForFunction(()=>acct && !syncBusy);
+  const old=await legacyPage(ctx,legacy);
+  await old.waitForFunction(()=>acct && !syncBusy);
+  await page.evaluate(li=>{ loadLevel(li); hideOv(); game.restores=1; win(); },li);
+  await old.waitForFunction(key=>JSON.parse(localStorage.getItem(PROG_KEY))?.[RETURNS_KEY]?.[key]===1,key);
+  const lost=await old.evaluate(({key,real})=>{
+    if(real) progAdd(LEVELS[6].name,21,0);
+    else {
+      const data=JSON.parse(localStorage.getItem(PROG_KEY));
+      delete data[RETURNS_KEY];
+      localStorage.setItem(PROG_KEY,JSON.stringify(data));
+    }
+    return !JSON.parse(localStorage.getItem(PROG_KEY))[RETURNS_KEY]?.[key];
+  },{key,real:!!legacy});
+  if(lost) await page.waitForFunction(key=>!JSON.parse(localStorage.getItem(PROG_KEY))?.[RETURNS_KEY]?.[key],key);
   const local=await page.evaluate(async()=>{
-    loadLevel(8); hideOv(); game.restores=1; win();
-    const legacy=JSON.parse(localStorage.getItem(PROG_KEY));
-    delete legacy.__novice_returns_v1;
-    localStorage.setItem(PROG_KEY,JSON.stringify(legacy));
     const owner=acct.id;
     acct.id='other';
     const leaked=!!progOf(level.def.name);
@@ -1155,20 +1179,14 @@ let offerViewA = [], offerClickA = [];
   });
   const put=apiCalls.filter(c=>c.path==='/progress').at(-1);
   check('запись из старой вкладки до первого обмена (@acct-novice-sync)',
-    !local[0] && local[1]===1 && put?.body.data.__novice_returns_v1?.l9===1,JSON.stringify(local));
+    lost && !local[0] && local[1]===1 && put?.body.data.__novice_returns_v1?.[key]===1,JSON.stringify({key,lost,local}));
   await ctx.close();
 }
 
-async function legacyGarageLogin(switchUser){
+async function legacyReturnLogin({li,key,legacy,code},switchUser,during=false){
   const st={};
   const {ctx,page,apiCalls}=await openGame({auth:['vk'],api:mockApi(st)});
-  const old=await ctx.newPage();
-  const legacy=process.env.DRIVE_LEGACY;
-  if(legacy){
-    const body=fs.readFileSync(legacy,'utf8').replace('</head>','<script>window.AUTH_PROVIDERS=["vk"]</script></head>');
-    await old.route(PAGE,r=>r.fulfill({contentType:'text/html',body}));
-  }
-  await old.goto(PAGE);
+  const old=await legacyPage(ctx,legacy);
   async function login(id){
     st.accountId=id;
     if(legacy){
@@ -1184,40 +1202,66 @@ async function legacyGarageLogin(switchUser){
         localStorage.setItem(PROG_KEY,'{}');
       },id);
     }
-    await page.waitForFunction(id=>authRead()?.acct.id===id && localStorage.getItem(PROG_KEY)==='{}',id);
+    await page.waitForFunction(({id,key})=>authRead()?.acct.id===id &&
+      localStorage.getItem(PROG_KEY)!==null && !JSON.parse(localStorage.getItem(PROG_KEY))[RETURNS_KEY]?.[key],{id,key});
   }
   async function reload(){
     const start=apiCalls.length;
     await page.reload();
     await page.waitForFunction(id=>acct?.id===id && !syncBusy,st.accountId);
-    const local=await page.evaluate(()=>[progOf(LEVELS[8].name)?.returns,localStorage.getItem(GUEST_GARAGE),Object.keys(localStorage).filter(k=>k.startsWith(PENDING_GARAGE))]);
+    const local=await page.evaluate(({li,key})=>({
+      result:progOf(LEVELS[li].name),
+      guest:localStorage.getItem('pz_guest_'+key),
+      pending:Object.keys(localStorage).filter(k=>k.startsWith('pz_pending_'+key+':'))
+    }),{li,key});
     const put=apiCalls.slice(start).find(c=>c.path==='/progress' && c.method==='PUT');
-    return {local,sent:put?.body.data.__novice_returns_v1?.l9,hasPut:!!put};
+    return {local,sent:put?.body.data.__novice_returns_v1?.[key],hasPut:!!put};
   }
-  await page.evaluate(()=>{ loadLevel(8); hideOv(); game.restores=1; win(); });
-  await old.waitForFunction(()=>JSON.parse(localStorage.getItem(PROG_KEY))?.[RETURNS_KEY]?.l9===1);
-  await login('owner');
-  if(switchUser){
-    await login('other');
-    const other=await reload();
-    check('при смене аккаунта в старой вкладке другой игрок не получает зачёт (@acct-garage-legacy-login)',
-      other.hasPut && !other.sent && !other.local[0], JSON.stringify(other));
-    await page.evaluate(async()=>{
-      loadLevel(8); hideOv(); game.restores=1; win();
-      await syncNow('progress');
-    });
-    const own=apiCalls.filter(c=>c.path==='/progress' && c.method==='PUT').at(-1);
-    check('второй игрок подтвердил свой зачёт гаража (@acct-garage-legacy-login)',
-      own?.body.data.__novice_returns_v1?.l9===1);
+  const name=await page.evaluate(li=>{
+    loadLevel(li); hideOv(); game.restores=2;
+    return level.def.name;
+  },li);
+  if(during){
+    await login('owner');
+    if(switchUser) await login('other');
+    await page.evaluate(()=>win());
+    await old.evaluate(real=>{
+      if(real) progAdd(LEVELS[6].name,21,0);
+      else localStorage.setItem(PROG_KEY,'{}');
+    },!!legacy);
+  }else{
+    await page.evaluate(()=>win());
+    await old.waitForFunction(key=>JSON.parse(localStorage.getItem(PROG_KEY))?.[RETURNS_KEY]?.[key]===1,key);
     await login('owner');
   }
+  if(switchUser){
+    if(!during) await login('other');
+    const other=await reload();
+    check('при смене аккаунта в старой вкладке другой игрок не получает зачёт ('+code+')',
+      other.hasPut && !other.sent && !other.local.result, JSON.stringify(other));
+    await page.evaluate(async li=>{
+      loadLevel(li); hideOv(); game.restores=1; win();
+      await syncNow('progress');
+    },li);
+    const own=apiCalls.filter(c=>c.path==='/progress' && c.method==='PUT').at(-1);
+    check('второй игрок подтвердил свой зачёт ('+code+')',
+      own?.body.data.__novice_returns_v1?.[key]===1);
+    await login('owner');
+  }
+  st.server={[name]:{n:1,clean:1,best:31.4,bestHits:0}};
   const {sent,local}=await reload();
-  check('вход на прежней версии сохраняет гостевой зачёт гаража (@acct-garage-legacy-login)',
-    sent===1 && local[0]===1 && local[1]===null && local[2].length===0, JSON.stringify({switchUser,sent,local}));
+  const result=local.result;
+  check('вход на прежней версии сохраняет гостевой зачёт и рекорд ('+code+')',
+    sent===1 && result?.returns===1 && result.n===2 && result.clean===1 && result.best===31.4 && result.bestHits===0 &&
+    local.guest===null && local.pending.length===0, JSON.stringify({during,switchUser,sent,local}));
   await ctx.close();
 }
-await legacyGarageLogin(false);
-await legacyGarageLogin(true);
+for(const test of returnCases){
+  await legacyReturnLogin(test,false);
+  await legacyReturnLogin(test,true);
+  await legacyReturnLogin(test,false,true);
+  await legacyReturnLogin(test,true,true);
+}
 
 await browser.close();
 const failed = results.filter(r => !r.ok);

@@ -53,8 +53,8 @@ check('«графика: максимум» держит уровень каче
    накрыты кнопками ≡ и ⟲, потому что их смещения считали ряд по четырём буквам передач,
    а плиток в нём шесть */
 const sizes = [[568, 320], [667, 375], [740, 360], [844, 390], [932, 430]];
-const stopBad=[], mirrorBad=[], shortBad=[];
-for(const [width,height] of [...sizes,[1280,720],[1536,864]]){
+const stopBad=[], mirrorBad=[], shortBad=[], finishBad=[];
+for(const [width,height] of [...sizes,[1280,720],[1366,768],[1536,864]]){
   const phone=width<1000;
   const p=await browser.newPage({viewport:{width,height},deviceScaleFactor:phone?2:1,isMobile:phone,hasTouch:phone});
   await p.goto(url);
@@ -87,10 +87,66 @@ for(const [width,height] of [...sizes,[1280,720],[1536,864]]){
           mirror.push({scale,kind});
       }
     }
+    fillTextC=text;
     return {stop,mirror};
   });
   if(r.stop.length) stopBad.push({width,bad:r.stop});
   if(r.mirror.length) mirrorBad.push({width,bad:r.mirror});
+  for(const slot of [8,0]){
+    const finish=await p.evaluate(slot=>{
+      openLevel(slot,'pick');
+      selectGear('R');
+      stepCar(1/120);
+      game.moved=true;
+      const g=level.goal,f=fuv(g.th),depth=slot===8?level.marks.depth:level.marks.kerb03, margin=(g.l-CAR.length)/2;
+      const text=fillTextC,panel=panelBG,panels=[],bad=[];
+      panelBG=(x,y,w,h)=>{
+        panels.push({x,y,w,h});
+        panel(x,y,w,h);
+      };
+      let pill;
+      fillTextC=(t,x,y)=>{
+        if(t===depth.label) pill=labelBoxes.at(-1);
+        text(t,x,y);
+      };
+      for(const scale of [1,MIR_SCALES.at(-1)]) for(const offset of (slot===8?[margin,0,-margin]:[0,-margin,-.8])){
+        opt.mirScale=scale;
+        setBody(g.u+f.u*offset,g.v+f.v*offset,g.th);
+        game.parked=slot===8?offset<=0:offset===0;
+        car.vel=game.parked?0:-.7;
+        lastClear=clearances();phaseTick(.5);updateHUD();render(1);layoutHint();
+        pill=null;panels.length=0;render(1);
+        const widgets=[...panels,...Object.values(mirrorRects())];
+        for(const e of document.querySelectorAll('#coach,#bar .cell,#hint,#tgear,.tsteer,.tdrive,#tview')){
+          const {x,y,width:w,height:h}=e.getBoundingClientRect();
+          if(w && h) widgets.push({x,y,w,h});
+        }
+        const hidden=(x,y,w=1,h=1)=>x<0 || y<0 || x+w>W || y+h>H ||
+          widgets.some(r=>x+w>r.x && x<r.x+r.w && y+h>r.y && y<r.y+r.h);
+        const blocked=p=>{
+          const q=viewProject({x:-p.u,y:0,z:p.v});
+          return !q || hidden(q.x,q.y);
+        };
+        const c=bodyPos(),miss=[];
+        if(!opt.mirrors) miss.push('зеркала');
+        if(slot===8){
+          if(!pill || hidden(pill.x-pill.w/2,pill.y,pill.w,pill.h)) miss.push('метка');
+          else widgets.push({...pill,x:pill.x-pill.w/2});
+        }else{
+          if(!/цель/i.test(depth.label)) miss.push('цель');
+          if(game.parked && pill) miss.push('ориентир под кнопкой финиша');
+        }
+        if(carHullPts(c.u,c.v,car.th).some(blocked)) miss.push('кузов');
+        if(rectPts(g.u,g.v,g.w,g.l,g.th).slice(2).some(blocked) || depth.pts.some(blocked)) miss.push('граница');
+        if(miss.length) bad.push({scale,offset,miss});
+      }
+      opt.mirScale=1;
+      panelBG=panel;
+      fillTextC=text;
+      return bad;
+    },slot);
+    if(finish.length) finishBad.push({width,slot,finish});
+  }
   if(!phone) for(const guided of [false,true]){
     const bad=await p.evaluate(guided=>{
       opt.mirScale=1;
@@ -131,6 +187,7 @@ for(const [width,height] of [...sizes,[1280,720],[1536,864]]){
   }
   await p.close();
 }
+check('финиш № 4 и № 5 виден целиком (@app-hud-garage-finish, @app-parallel-guide)',!finishBad.length,JSON.stringify(finishBad));
 check('стоп-линия № 1 и дальняя стойка № 4 видны рядом с подсказками (@app-first-drive-stop-label)',!stopBad.length,JSON.stringify(stopBad));
 check('подписи зеркал на светлом фоне (@app-hud-mirror-label)',!mirrorBad.length,JSON.stringify(mirrorBad));
 check('команда остановки в зоне видна целиком (@app-finish-short)',!shortBad.length,JSON.stringify(shortBad));
