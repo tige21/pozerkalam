@@ -13,6 +13,7 @@ const build=createHash('sha256').update(html).digest('hex').slice(0,12);
 const {srv,base}=await serveLanding(html);
 const browser=await pw[process.env.ENGINE||'chromium'].launch();
 const site='https://landing.invalid',play=site+'/play/',entry=play+'?mode=pdd';
+const premiumEntry=play+'?mode=premium';
 const errors=[];
 const profile={id:'owner',name:'Игрок',payment_access:'public',providers:['vk']};
 const login={account:profile,refresh:'local',access:'local',provider:'vk',status:'ok'};
@@ -22,6 +23,9 @@ async function open(mobile){
     isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'});
   page.setDefaultTimeout(5000);
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',req=>{
+    if(new URL(req.url()).pathname.endsWith('/pay/create'))errors.push('Переход с сайта начал оплату');
+  });
   await page.addInitScript(build=>{
     window.BUILD=build;
     window.AUTH_PROVIDERS=['vk','yandex'];
@@ -85,6 +89,16 @@ try{
     assert.deepEqual(await page.evaluate(()=>[pddItems().length,entitled('premium')]),[2,false]);
     await page.reload();
     assert.deepEqual(await page.evaluate(()=>[menu.scr,entries.length]),['main',0]);
+    await page.goto(site+'/#premium');
+    const premium=page.locator('#premium a.btn');
+    assert.equal(await premium.getAttribute('href'),'/play/?mode=premium');
+    if(mobile)await premium.tap();
+    else await premium.press('Enter');
+    await page.waitForURL(play);
+    await page.locator('#overlay [data-act="auth:vk"]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>[menu.scr,menu.tab,menu.from,entries.length]),['settings','premium','main',0]);
+    await page.reload();
+    assert.equal(await page.evaluate(()=>menu.scr),'main');
     await page.close();
   }
   const page=await open(false);
@@ -92,7 +106,7 @@ try{
   await page.locator('.hero-cta a').first().click();
   assert.equal(page.url(),play);
   assert.equal(await page.evaluate(()=>menu.scr),'main');
-  for(const query of ['?mode=other','?mode=pdd&mode=other']){
+  for(const query of ['?mode=other','?mode=pdd&mode=other','?mode=premium&mode=pdd','?mode=premium&mode=premium']){
     await page.goto(play+query);
     assert.deepEqual(await page.evaluate(()=>[menu.scr,entries.length]),['main',0]);
   }
@@ -120,6 +134,13 @@ try{
   await page.goto(entry+'#auth='+'local'.repeat(6));
   await page.waitForFunction(()=>!!acct&&menu.tab==='premium');
   assert.equal(await page.evaluate(()=>entries.length),0);
+  await page.goto(premiumEntry+'&utm_source=landing');
+  await page.locator('[data-act="pay-buy"]').waitFor();
+  assert.equal(page.url(),play+'?utm_source=landing');
+  await page.goto(premiumEntry+'#auth='+'local'.repeat(6));
+  assert.equal(await page.evaluate(()=>menu.scr),'main');
+  await Promise.all([page.waitForResponse('**/pay/status?*'),page.goto(premiumEntry+'&InvId=122')]);
+  assert.equal(await page.evaluate(()=>payScreen?.pending?.inv),'122');
   await page.evaluate(()=>{
     sessionStorage.setItem('pz_pay',JSON.stringify({inv:123,owner:acct.id,li:levelAt(31),via:'pdd',mode:'practice',topic:'series',qid:'b38q13'}));
   });
@@ -135,7 +156,11 @@ try{
   owner=true;
   assert.deepEqual(await start(page,false),['b37q8',1]);
   assert.equal(await page.evaluate(()=>pddPaid()&&pddValid(pddPack)),true);
+  await page.goto(premiumEntry);
+  await page.getByText('Премиум активен',{exact:false}).first().waitFor();
+  assert.equal(await page.locator('[data-act="pay-buy"]').count(),0);
   assert.deepEqual(errors,[]);
+  console.log('INFO Переход на вкладку Премиума без оплаты (@dist-premium-landing)');
   console.log('INFO Приоритет входа, оплаты и продолжения владельца (@dist-pdd-landing-priority)');
 }catch(e){
   console.error('ERROR /play/?mode=pdd',build,errors);

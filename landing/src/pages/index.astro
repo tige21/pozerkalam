@@ -59,19 +59,29 @@ import Base from '../layouts/Base.astro';
 
   <section class="wrap final" id="premium" aria-labelledby="premium-title">
     <div class="final-price">
-      <div>
+      <div class="offer">
         <h2 id="premium-title">Премиум</h2>
         <p class="price">149&nbsp;₽ навсегда</p>
-        <p class="note">Один платёж, без подписки</p>
       </div>
+      <figure>
+        <img src="/shots/premium-traffic.webp" alt="Машины у стоп-линии на городском перекрёстке в 33-м уровне"
+          width="1620" height="900" loading="lazy" />
+        <figcaption>Потренируйся в городской пробке и сдай экзамен с&nbsp;инспектором.</figcaption>
+      </figure>
       <div class="benefits">
-        <ul>
-          <li><strong>100 вопросов ПДД</strong> в подборке</li>
-          <li>87 заездов из салона и 13 разборов без заезда</li>
-          <li>Все 33 уровня, включая город, езду в пробке и экзамен с инспектором</li>
-        </ul>
-        <p>В игре открой «Настройки» → «Премиум» и войди через VK&nbsp;ID или Яндекс&nbsp;ID.</p>
-        <a class="btn" href="/play/">Перейти в игру <span aria-hidden="true">→</span></a>
+        <table aria-label="Что доступно бесплатно и с Премиумом">
+          <thead>
+            <tr><td></td><th scope="col">Бесплатно</th><th scope="col">Премиум</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Вопросы ПДД</th><td>2</td><td>100</td></tr>
+            <tr><th scope="row">Из них с заездом</th><td>2</td><td>87</td></tr>
+            <tr><th scope="row">Уровни вождения</th><td>10</td><td>33</td></tr>
+          </tbody>
+        </table>
+        <p class="details">13 вопросов с разбором без заезда.</p>
+        <a class="btn" href="/play/?mode=premium">Открыть Премиум за 149&nbsp;₽ <span aria-hidden="true">→</span></a>
+        <p class="login">Один платёж, без подписки. Вход через VK&nbsp;ID или Яндекс&nbsp;ID.</p>
       </div>
     </div>
   </section>
@@ -101,20 +111,32 @@ import Base from '../layouts/Base.astro';
   .hero-cta picture { width: 100%; }
   .hero-cta img { width: 100%; aspect-ratio: 844 / 390; object-fit: cover; border-radius: 14px; }
   .hero-cta h2 { font-size: clamp(1.35rem, 2vw, 1.65rem); margin-top: .75em; line-height: 1.2; }
-  .hero-cta p, .benefits p { font-size: 1rem; color: var(--mute); margin: .6em 0 1.35em; }
+  .hero-cta p { font-size: 1rem; color: var(--mute); margin: .6em 0 1.35em; }
   .hero-cta a { margin-top: auto; }
+  :global(body:has(#premium:target) header.site.stuck) { background: var(--asphalt); }
   .final:last-of-type { margin-top: clamp(40px, 4vw, 56px); padding-block: 0; }
   .final-price {
-    display: grid; grid-template-columns: 2fr 3fr; gap: 28px;
-    background: var(--asphalt-2); border: 1px solid var(--edge-2);
-    border-radius: 20px; padding: clamp(24px, 3vw, 40px);
+    display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px clamp(24px, 3.4vw, 48px);
+    align-items: center; padding: clamp(24px, 3vw, 36px);
+    background: var(--asphalt-2); border: 1px solid var(--edge-2); border-radius: 20px;
   }
-  .final-price h2 { font-size: clamp(2rem, 3.2vw, 2.8rem); }
-  .price { color: var(--kerb); font-size: clamp(1.45rem, 2.15vw, 1.9rem); font-weight: 650; margin: .22em 0 0; line-height: 1.3; }
-  .benefits ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .benefits li { position: relative; padding-left: 1.65em; line-height: 1.45; }
-  .benefits li::before { content: ''; position: absolute; left: 2px; top: .36em; width: .38em; height: .7em; transform: rotate(45deg); border: solid var(--beam); border-width: 0 2px 2px 0; }
-  .benefits p { margin-block: 1.1em; font-size: .94rem; }
+  .offer { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+  .offer h2 { font-size: clamp(1.7rem, 2.6vw, 2.25rem); }
+  .price { color: var(--kerb); font-size: clamp(1.1rem, 1.7vw, 1.45rem); font-weight: 650; margin: 0; line-height: 1.25; }
+  figure { grid-area: 1 / 1 / 3; margin: 0; }
+  figure img { width: 100%; border-radius: 13px; }
+  figcaption { margin-top: 12px; font-size: 1.04rem; line-height: 1.4; text-wrap: balance; }
+  table { width: 100%; border-collapse: collapse; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  th, td { padding: .62em .2em; text-align: center; border-bottom: 1px solid var(--edge); }
+  th { font-weight: 450; }
+  thead th { font-size: .88em; color: var(--mute); }
+  th[scope="row"] { padding-left: 0; text-align: left; }
+  tr > :last-child { color: var(--kerb); font-weight: 700; background: #ffd63c0b; width: 25%; }
+  thead th:last-child { border-radius: 10px 10px 0 0; }
+  .benefits .btn { width: 100%; justify-content: center; text-align: center; }
+  .benefits p { color: var(--mute); font-size: .875rem; line-height: 1.4; }
+  .details { margin: 12px 0 20px; }
+  .login { margin: 12px 0 0; text-align: center; text-wrap: balance; }
   @media (max-width: 1199px) {
     .trial { grid-template-columns: 1.2fr 1fr; gap: 28px; }
     .starts { flex-wrap: wrap; gap: 6px 16px; }
@@ -152,10 +174,41 @@ import Base from '../layouts/Base.astro';
       .hero-cta a { grid-column: 2; grid-row: 2 / 4; align-self: center; margin-top: 16px; }
     }
   }
-  @media (max-width: 760px) {
-    .final-price { grid-template-columns: 1fr; gap: 21px; padding: 22px 19px; }
-    .benefits { font-size: 1rem; }
-    .benefits .btn { width: 100%; justify-content: center; }
+  @media (max-width: 960px), (max-height: 510px) {
+    .final-price { grid-template-columns: .95fr 1.05fr; gap: 10px 20px; padding: 18px; font-size: .94rem; }
+    .offer h2 { font-size: 1.5rem; }
+    .price { font-size: 1.05rem; }
+    figcaption { font-size: .94rem; }
+    .benefits .btn { padding: .76em .6em; font-size: .96rem; }
+    .benefits p { font-size: .81rem; }
+    .details { margin: 9px 0 14px; }
+    .login { margin-top: 9px; }
+  }
+  @media (max-width: 760px) and (min-height: 511px), (max-width: 549px) {
+    .final-price { grid-template-columns: 1fr; gap: 16px; max-width: 490px; margin-inline: auto; padding: clamp(12px, 4vw, 20px); }
+    figure { grid-area: auto; }
+    .offer { column-gap: 6px; }
+    figcaption { margin-top: 9px; }
+    .benefits .btn { min-height: 48px; }
+    th, td { padding-block: .72em; }
+  }
+  @media (max-width: 370px), (max-height: 700px) and (orientation: portrait) {
+    .final { padding-inline: 12px; }
+    .final-price { gap: 10px; padding: 12px; font-size: .865rem; }
+    .offer h2 { font-size: 1.35rem; }
+    .price { font-size: 1rem; }
+    figure img { aspect-ratio: 2.3; object-fit: cover; }
+    figcaption { margin-top: 6px; font-size: .875rem; }
+    th, td { padding-block: .49em; }
+    .details { margin: 7px 0 10px; }
+  }
+  @media (max-height: 510px) and (min-width: 550px) {
+    .final { scroll-margin-top: 8px; padding-inline: 16px; }
+    .final-price { padding: 14px; gap: 6px 18px; }
+    figure img { aspect-ratio: 2 / 1; object-fit: cover; }
+    figcaption { margin-top: 8px; }
+    th, td { padding-block: .4em; }
+    .details { margin: 6px 0 10px; }
   }
   @media (max-height: 510px) and (orientation: landscape) {
     :global(header.site) { position: static; }
@@ -177,6 +230,10 @@ import Base from '../layouts/Base.astro';
     .actions .note { line-height: 1.3; margin-top: 0; }
   }
   @media (max-height: 320px) and (max-width: 730px) and (orientation: landscape) {
+    .final { padding-inline: 8px; }
+    .final-price { padding: 10px; gap: 5px 12px; font-size: .865rem; }
+    .offer h2 { font-size: 1.35rem; }
+    figcaption { font-size: .875rem; }
     .trial { grid-template-columns: 46% 1fr; grid-template-areas: "road heading" "road lead" "road play" "other note"; row-gap: 0; }
     .intro, .actions, .starts { display: contents; }
     .crossing { grid-area: road; }

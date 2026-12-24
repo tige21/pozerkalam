@@ -39,9 +39,12 @@ for (const vp of [{width:1920,height:1080},{width:1440,height:900},{width:1440,h
   say(await pg.locator('#pdd button, #pdd canvas, #pdd iframe, #pdd form').count()===0, 'задание открывается только в игре');
   say(await pg.locator('header.site a[href="#premium"]').isVisible(),'Премиум виден в шапке');
   say(await pg.locator('#pdd .starts .btn').innerText()==='Попробовать бесплатно','главная кнопка предлагает бесплатную пробу');
-  say(await pg.locator('#premium a.btn').getAttribute('href')==='/play/', 'из Премиума доступно меню игры');
+  say(await pg.locator('#premium a.btn').getAttribute('href')==='/play/?mode=premium', 'из сравнения открывается вкладка Премиума');
+  const rows=await pg.locator('#premium tr').evaluateAll(trs=>trs.map(tr=>Array.from(tr.cells,c=>c.textContent).join('|')));
+  say(rows.join(';')==='|Бесплатно|Премиум;Вопросы ПДД|2|100;Из них с заездом|2|87;Уровни вождения|10|33',
+      'в таблице совпадают бесплатные и полные объёмы ПДД и уровней');
   const terms=(await pg.locator('.final-price').innerText()).replace(/\s+/g,' ');
-  say(/100 вопросов ПДД/.test(terms)&&/87 заездов из салона/.test(terms)&&/13 разборов без заезда/.test(terms)&&/33 уровня/.test(terms)&&
+  say(/13 вопросов с разбором без заезда/.test(terms)&&/без подписки/.test(terms)&&
       /149 ₽ навсегда/.test(terms),'в Премиуме указаны состав подборки и разовая цена');
   say(!m.hs, `${vp.width}x${vp.height}: нет горизонтальной прокрутки`);
   say(!m.glued, `${vp.width}x${vp.height}: слова в заголовках не слиплись`);

@@ -20874,21 +20874,23 @@ track('app_open', Object.assign({ platform:anPlatform(), framed:anFramed(), mob:
   account: AUTH_ON ? (acct?1:0) : null, provider: acct ? acct.provider : null }, anSource()));
 rotateState.ready=true; rotateSync();
 if(acct) anIdentify(acct.id);
-function takePddLink(){
+function takeLandingMode(){
   if(location.pathname!=='/play/')return;
   const url=new URL(location.href),modes=url.searchParams.getAll('mode');
-  if(modes.length!==1||modes[0]!=='pdd')return;
+  if(modes.length!==1||!['pdd','premium'].includes(modes[0]))return;
   url.searchParams.delete('mode');
   try{history.replaceState(history.state,'',url);}catch(e){}
-  return !location.hash.startsWith('#auth=')&&!promoFromLink;
+  if(!location.hash.startsWith('#auth=')&&!promoFromLink)return modes[0];
 }
-const bootView=premiumOpenSeq, paymentReturn=takePaymentReturn(),pddLink=takePddLink();
+const bootView=premiumOpenSeq, paymentReturn=takePaymentReturn(),landingMode=takeLandingMode();
 authBoot(bootView,paymentReturn).then(()=>{
   if(premiumOpenSeq!==bootView) return;
   if(paymentReturn) return payBoot(bootView,paymentReturn);
   /* ссылка из поста с ?promo=КОД: сразу вкладка «Премиум» с подставленным кодом */
-  if(promoFromLink && promoCode && premiumOn() && !promoBusy) menuGo('settings','premium','main');
-  else if(pddLink&&menu.scr==='main'&&!payScreen&&!promoBusy)pddEnter('landing');
+  if(promoFromLink && promoCode && premiumOn() && !promoBusy) return menuGo('settings','premium','main');
+  if(menu.scr!=='main'||payScreen||promoBusy)return;
+  if(landingMode==='pdd')pddEnter('landing');
+  if(landingMode==='premium' && premiumOn())menuGo('settings','premium','main');
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='promoInput' && promoCode && e.target.value.trim()!==promoCode) savePromo('');
