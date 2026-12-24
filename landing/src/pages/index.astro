@@ -43,7 +43,7 @@ const feats = [
 ---
 <Base
   title="По зеркалам — тренажёр парковки и подготовки к экзамену в ГИБДД"
-  description="Браузерный тренажёр манёвров: параллельная парковка по зеркалам, чувство габаритов, эстакада, экзаменационный маршрут со штрафными баллами по регламенту 2026. Уровни 1–10 бесплатно, Премиум — 149 ₽ навсегда. Без установки, работает на телефоне."
+  description="Браузерный тренажёр манёвров: параллельная парковка по зеркалам, чувство габаритов, эстакада, экзаменационный маршрут со штрафными баллами по регламенту 2026. Уровни 1–10 и два билета ПДД бесплатно, Премиум — 149 ₽ навсегда. Без установки, работает на телефоне."
 >
   <script type="application/ld+json" is:inline set:html={JSON.stringify({
     '@context': 'https://schema.org',
@@ -68,13 +68,13 @@ const feats = [
 
       <div class="hero-copy">
         <h1>Научись парковаться по зеркалам</h1>
-        <p class="lead lede">Тренажёр манёвров в браузере: 33 уровня — от «почувствуй габариты»
-          до экзамена с инспектором и штрафными баллами. Механика у тебя или автомат&nbsp;— неважно:
-          габариты и ориентиры в зеркалах на обеих коробках одни и&nbsp;те&nbsp;же.</p>
+        <p class="lead lede">Выбери механику или автомат. Пройди 33 уровня в браузере
+          от знакомства с габаритами до экзамена с инспектором и штрафными баллами.</p>
         <p class="hero-cta">
           <a class="btn lg" href="/play/">Начать тренировку</a>
+          <a class="btn lg quiet" href="/play/?mode=pdd">Попробовать 2 билета</a>
         </p>
-        <p class="hero-note">Уровни 1–10 — бесплатно и без регистрации. Премиум с городом и экзаменом — 149&nbsp;₽ навсегда.</p>
+        <p class="hero-note">Уровни 1–10 и два билета ПДД — бесплатно и без регистрации. Премиум — 149&nbsp;₽ навсегда.</p>
       </div>
 
       <div class="hero-coach" aria-hidden="true">
@@ -208,6 +208,8 @@ const feats = [
         <h3>Цена</h3>
         <p>Уровни 1–10 бесплатны. Премиум стоит <b>149&nbsp;₽ один раз и навсегда</b>. С 11-го уровня
           доступны упражнения на габариты, площадка, город, езда в пробке, практика и экзамен с инспектором.
+          В Премиум входят все 100 вопросов из билетов ПДД. В 87 ситуациях ты садишься за руль,
+          ещё 13 разбираешь без заезда. Два первых заезда по билетам бесплатны.
           Покупка привязана к VK ID или Яндекс ID. Войди с тем же аккаунтом на любом устройстве.
           Условия покупки в <a href="/oferta/">оферте</a>.</p>
       </div>
@@ -267,7 +269,7 @@ const feats = [
   .hero-copy h1 { font-size: clamp(2.05rem, 4.6vw, 4.1rem); margin: 0 auto .5em; max-width: 17ch; }
   .hero-copy .lead { margin: 0 auto 1.9em; }
   .hero-copy .lede { max-width: 46ch; }
-  .hero-cta { margin: 0 0 .8em; }
+  .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0 0 .8em; }
   .hero-note { color: var(--faint); font-size: .88rem; margin: 0; }
   .hero.open .hero-copy {
     opacity: 0; transform: translate(-50%, -22px); pointer-events: none; visibility: hidden;
@@ -326,6 +328,11 @@ const feats = [
     .btn.lg { font-size: 1rem; padding: .82em 1.7em; }
   }
 
+  @media (max-width: 600px) {
+    .hero-cta { gap: 10px; }
+    .hero-cta .btn { width: min(100%, 270px); justify-content: center; padding: .8em 1em; }
+    .hero-copy .lead { margin-bottom: 1.2em; }
+  }
   @media (max-width: 899px) {
     .hero-copy { top: clamp(40px, 7vh, 88px); }
     .hero-copy h1 { max-width: 14ch; }
@@ -333,6 +340,14 @@ const feats = [
     .hero-tel { left: var(--gut); right: var(--gut); bottom: clamp(14px, 2.4vh, 26px); gap: 6px; }
     .hero-tel > div { flex: 1 1 0; }
     .hero-tel > div:nth-child(n+3) { display: none; }
+  }
+
+  @media (max-height: 580px) {
+    .hero-copy { top: 16px; }
+    .hero-copy h1 { font-size: 1.65rem; max-width: none; margin-bottom: .35em; }
+    .hero-copy .lead { max-width: 62ch; font-size: .96rem; line-height: 1.35; margin-bottom: 1em; }
+    .hero-cta { margin-bottom: .65em; }
+    .hero-cta .btn { width: auto; font-size: 1rem; padding: .7em 1.2em; }
   }
 
   /* Сцены: заголовок у той же левой оси, что и всё остальное; текст, затем

@@ -11,7 +11,7 @@ const key='studio:v1';
 const engine=()=>$('game').contentWindow.studio;
 const topic=d=>d.scene?.kind==='ped'?'Пешеходный переход':templates[d.type];
 const index=catalog.map(r=>({...r,mode:byId(r.id).mode}));
-let current,saved=[],section='create',broken=false;
+let current,forecast,saved=[],section='create',broken=false;
 const ready=presets.map(p=>compose(p.prompt));
 let pending=null;
 const openMap=mapEditor(data=>{
@@ -91,6 +91,7 @@ function label(data){
 
 function render(data){
   current=data;
+  forecast=null;
   const meta=node('div',undefined,'meta');
   meta.append(node('span',label(data)),node('span',modes[data.mode],'badge '+data.mode));
   const box=node('div',undefined,'inside');
@@ -134,6 +135,7 @@ function render(data){
   box.append(node('h2',data.question),opts);
   data.answers.forEach((text,i)=>{
     const b=button('',()=>{
+      if(!data.authored)forecast=i;
       const ok=data.answer===i;
       for(const option of opts.children)option.disabled=true;
       b.classList.add(ok?'good':'bad');
@@ -302,7 +304,7 @@ function start(){
   document.querySelector('header').inert=true;
   try{
     $('game').focus();
-    engine().start(playable(),finish);
+    engine().start(playable(),finish,forecast);
     log('заезд',current.scene.kind);
   }catch{leave();note('Не удалось запустить заезд. Проверь версию прототипа.');}
 }

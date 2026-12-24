@@ -66,6 +66,58 @@ try{
   assert.equal(await open(),'b11q15');
   await page.evaluate(()=>doAct('pdd:skip'));
   assert.equal(await page.evaluate(()=>pddCurrent()?.id),undefined);
+  for(const correct of [true,false]){
+    await page.evaluate(()=>localStorage.removeItem(pddKey()));
+    await open();
+    await drive(true);
+    const helped=await page.evaluate(correct=>{
+      const q=pddCurrent();
+      doAct('pdd:select:'+((q.answer+Number(!correct))%q.answers.length));
+      doAct('pdd:wheel');
+      function run(wait){
+        for(let i=0;i<1800&&!paused;i++){
+          input.fwd=i>=wait;
+          simTick(1/60);
+        }
+      }
+      run(0);
+      if(pddSuccess(pdd.result)||!paused)throw Error('12/15 ранний выезд');
+      doAct('pdd:details');
+      doAct('pdd:retry');
+      const car=level.actors.find(o=>o.kind==='car').u;
+      run(720);
+      if(!pddSuccess(pdd.result)||pdd.solo)throw Error('12/15 повтор с помощью');
+      doAct('pdd:advance');
+      return {car,stored:localStorage.getItem(pddKey())};
+    },correct);
+    assert.equal(await open(),undefined);
+    const retry=await page.evaluate(()=>{
+      $('pddEnd').querySelector('[data-act="pdd:mistakes"]').click();
+      if(paused)return pddCurrent()?.id;
+      if(!pdd.solo||pdd.lesson.id!=='b12q15')throw Error('Не самостоятельный заезд');
+      const car=level.actors.find(o=>o.kind==='car').u;
+      for(let i=0;i<1800&&!paused;i++){
+        input.fwd=i>=720;
+        simTick(1/60);
+      }
+      const {solo,answers,missed}=pddProgress();
+      return {car,solo,answers,missed};
+    });
+    if(!correct){
+      assert.equal(retry,'b12q15','После неверного ответа нужна карточка');
+      continue;
+    }
+    assert.ok(retry.solo?.includes('b12q15'),'ERROR 12/15 снова требует ответ после правильного прогноза');
+    assert.ok(Math.abs(retry.car-helped.car)>1);
+    assert.deepEqual(retry.answers,{b11q15:1,b12q15:1});
+    assert.deepEqual(retry.missed,[]);
+    for(const driveOnly of [undefined,{b12q15:999,other:0}]){
+      await page.evaluate(({stored,driveOnly})=>localStorage.setItem(pddKey(),JSON.stringify({...JSON.parse(stored),driveOnly})),{stored:helped.stored,driveOnly});
+      await open();
+      assert.equal(await page.evaluate(()=>{doAct('pdd:mistakes');return paused&&pddCurrent().id;}),'b12q15');
+    }
+  }
+  console.log('✓ 12/15 повтор за рулём, неверный прогноз и старая история (@app-pdd-round-drive)');
   assert.deepEqual(errors,[]);
   console.log('✓ Выбор из каталога завершает повтор ошибок (@app-pdd-round-jump)');
 }finally{

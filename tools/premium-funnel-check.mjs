@@ -125,7 +125,7 @@ topic(11,'level_start',{li:31,via:'purchase',pdd_source:'result'});
 const sql = readFileSync(new URL('./premium-funnel.sql', import.meta.url), 'utf8')
   .replaceAll('{date_from:String}', "'2026-12-01'").replaceAll('{date_to:String}', "'2026-12-02'");
 
-function localRows() {
+function localRows(now = start + end) {
   const db = new DatabaseSync(':memory:');
   db.exec("ATTACH ':memory:' AS analytics");
   db.exec('CREATE TABLE analytics.events(site_id INTEGER, session_id TEXT, user_id TEXT, timestamp INTEGER, event_name TEXT, props TEXT)');
@@ -141,6 +141,11 @@ function localRows() {
   });
   db.function('addDays', (t, days) => t + day * days);
   db.function('toUnixTimestamp', s => s);
+  db.function('now', () => now);
+  db.function('toStartOfDay', (s, tz) => {
+    assert.equal(tz,'Europe/Moscow');
+    return start + day * Math.floor((s - start) / day);
+  });
   db.function('JSONExtractRaw', (p, key) => JSON.stringify(JSON.parse(p)[key]) ?? '');
   db.function('JSONExtractString', (p, key) => {
     const v = JSON.parse(p)[key];
@@ -162,13 +167,18 @@ with session.Session() as db:
     db.query("CREATE TABLE analytics.events(site_id UInt32, session_id String, user_id String, timestamp DateTime, event_name String, props JSON) ENGINE=Memory")
     db.query("INSERT INTO analytics.events FORMAT JSONEachRow\\n" + "\\n".join(map(json.dumps, case['rows'])))
     print(db.query(case['sql']))
-`], { encoding: 'utf8', input: JSON.stringify({ rows, sql }) });
+`], { encoding: 'utf8', input: JSON.stringify({ rows, sql:sql.replaceAll('now()', "toDateTime('2026-12-03 00:00:00', 'Europe/Moscow')") }) });
   return result.trim().split('\n').map(s => JSON.parse(s));
 }
 
 function check(name, run) {
-  run();
-  console.log('ok', name);
+  try {
+    run();
+    console.log('INFO',name);
+  } catch(e) {
+    console.error('ERROR',name);
+    throw e;
+  }
 }
 
 function counts(data, metric, origin = '*', device = '*', build = device === '*' ? '*' : 'v1') {
@@ -335,10 +345,79 @@ check('Педаль в купленном билете после первой �
   assert.deepEqual(counts(localRows(),'pdd_first_paid_drive','pdd/priority/ticket'),one);
   rows.length=size;
 });
+const finish={...locked,launch:'landing',source:'results',summary:'clean',drives:2,forecast:1};
+const logged=visit('offer');
+logged(1,'app_open',mobile);
+logged(2,'pdd_open',{...series,launch:'landing',access:0,returning:0});
+logged(3,'pdd_drive_start',{...lesson,launch:'landing',id:'b11q15'});
+logged(4,'pdd_attempt',{...lesson,launch:'landing',id:'b11q15',outcome:'safe',repeat:1,solo:0});
+logged(5,'pdd_attempt',{...lesson,launch:'landing',id:'b11q15',outcome:'safe',repeat:1,solo:1,corrected:1});
+logged(6,'pdd_attempt',{...lesson,launch:'landing',id:'b12q15',outcome:'cut',repeat:1,solo:1});
+logged(7,'pdd_results',{...finish,forecast:0});
+logged(7,'pdd_offer_view',{...finish,forecast:0});
+visit('isolated')(1,'pdd_drive_start',{...lesson,id:'b12q15',launch:'landing'});
+for(const [i,name] of ['pdd_forecast','pdd_locked','paywall_view','auth_start','auth_ok','purchase_start','purchase_ok'].entries())
+  logged(8+i,name,finish);
+logged(20,'pdd_drive_start',{...finish,stage:'series'});
+for(const summary of ['skips','mistakes','mixed']){
+  const ref={...finish,summary,forecast:0,drives:summary==='skips'?0:1};
+  logged(21,'pdd_results',ref);
+  logged(22,'pdd_locked',ref);
+  logged(23,'paywall_close',ref);
+  logged(24,'pdd_return',ref);
+}
+logged(26,'pdd_locked',{...locked,source:'catalog'});
+logged(27,'purchase_restore',{...locked,source:'catalog'});
+logged(28,'pdd_locked',{...locked,source:'bogus'});
+
+const tomorrow=visit('next-drive','offer');
+tomorrow(day,'app_open',mobile);
+tomorrow(day+1,'pdd_drive_start',{...lesson,id:'b37q8'});
+for(const kind of ['same','free','theory','restore','outside','different','no-user','late','build']){
+  const user=kind==='no-user'?'':kind;
+  const buy=visit(kind,user);
+  buy(0,'app_open',pc);
+  buy(kind==='late'?day:day-1,kind==='restore'?'purchase_restore':'purchase_ok',{...locked,source:'catalog'});
+  const next=visit(kind+'-next',kind==='different'?'another':user);
+  next(day,'app_open',kind==='build'?{...pc,build:'v2'}:pc);
+  next(kind==='outside'?end:day+2,kind==='theory'?'pdd_view':'pdd_drive_start',
+    {...lesson,id:kind==='free'?'b12q15':kind==='same'?locked.id:'b37q8'});
+}
+const report=localRows();
+check('Вход, итоги, прогноз и исправление ошибки (@an-premium-funnel-pdd)',()=>{
+  const expect=(expected,metric,suffix)=>assert.deepEqual(counts(report,metric,'pdd/priority/'+suffix),expected,metric+' '+suffix);
+  for(const name of ['pdd_open','pdd_trial_pedal','pdd_pair_passed','pdd_helped_repeat_safe','pdd_corrected','pdd_repeat_error'])
+    expect(one,name,'landing');
+  for(const name of ['pdd_offer_view','pdd_forecast','pdd_locked','paywall_view','auth_start','auth_ok','purchase_start','purchase_ok','pdd_first_paid_drive'])
+    expect(one,name,'results/clean');
+  for(const summary of ['skips','mistakes','mixed']){
+    expect(one,'pdd_locked','results/'+summary);
+    expect(one,'pdd_return','results/'+summary);
+    expect(zero,'pdd_pair_passed','results/'+summary);
+    expect(zero,'pdd_offer_view','results/'+summary);
+  }
+  expect(one,'pdd_locked','catalog');
+  expect([2,2,2],'purchase_restore','catalog');
+  expect([2,2,2],'pdd_locked','unknown');
+  expect([4,1,1],'pdd_locked','results');
+  expect(one,'purchase_ok','results/forecast');
+  expect([3,1,1],'paywall_close','results/no_forecast');
+  expect(zero,'pdd_first_paid_drive','catalog');
+  assert.deepEqual(counts(report,'pdd_locked','pdd/priority/b38q13'),[7,2,2]);
+});
+check('Новый платный заезд на следующий день МСК (@an-premium-funnel-return)',()=>{
+  const incomplete=localRows(start+end-1);
+  assert.deepEqual(counts(incomplete,'pdd_next_day_eligible'),zero);
+  assert.deepEqual(counts(incomplete,'pdd_next_day_other'),zero);
+  assert.deepEqual(counts(report,'pdd_next_day_eligible','pdd/priority/catalog'),[6,6,6]);
+  assert.deepEqual(counts(report,'pdd_next_day_other','pdd/priority/catalog'),zero);
+  assert.deepEqual(counts(report,'pdd_next_day_eligible','pdd/priority/results'),one);
+  assert.deepEqual(counts(report,'pdd_next_day_other','pdd/priority/results'),one);
+});
 if (process.env.CHDB_PYTHON) {
   check('Сверка с изолированной таблицей ClickHouse', () => {
     const actual = clickhouseRows(process.env.CHDB_PYTHON);
     const sorted = list => list.map(r => [r.build, r.device, r.origin, r.metric, +r.events, +r.sessions, +r.users]).sort();
-    assert.deepEqual(sorted(actual), sorted(withSeries));
+    assert.deepEqual(sorted(actual), sorted(report));
   });
 }

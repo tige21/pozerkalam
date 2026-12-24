@@ -94,9 +94,11 @@ function pddTrial(scene){
     }
     if(bodyPos().v-HALF_L>TRAM_HW+LANE_W)pddFinish('safe');
   }
-  function camera(){
+  function camera(compare){
+    if(compare)return setCam({x:-2,y:2.1,z:-23},{x:-3.3,y:1.65,z:-13},null,28);
     const eye={x:-1.1,y:3.1,z:-27};
     setCam(eye,{x:eye.x,y:2.55,z:eye.z+10},null,Math.atan(VP.h/VP.w*0.85)*360/PI);
   }
-  return {world,emit,camera,move,guide,left,pedal,pilot:true};
+  const capture=()=>scene.wait?game.t>=5.5:left()<3;
+  return {world,emit,camera,move,guide,left,pedal,capture,pilot:true};
 }

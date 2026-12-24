@@ -1,23 +1,31 @@
 function pddRoute(scene){
   const pilot=scene.source==='38/13'&&pdd?.lesson?.scene===scene;
   const {turn,traffic,weather,lanes,limit,sign:pic,tram,controller}=scene;
+  const direct=scene.mode==='drive';
+  const timing=scene.family===4&&!scene.wait;
+  const second=!!(pdd?.lesson?.scene===scene&&pddProgress().attempts?.[pdd.lesson.id]&1);
+  const changed=timing&&second;
+  const junctionTram=tram==='right'&&controller==='sideArm';
+  const view=junctionTram?{fpFov:37,fpYaw:rad(10)}:undefined;
   const rails=tram&&tram!=='left'&&tram!=='right',crossRails=['right','left','both'].includes(tram);
   const axis=rails?TRAM_HW:0, edge=axis+lanes*LANE_W;
   const lane=n=>axis+(n-0.5)*LANE_W;
   const reverse=turn==='reverse',yard=turn==='yard',curb=turn==='curb';
   const passing=turn==='pass',changing=turn==='lane',follow=traffic==='follow',emergency=traffic==='danger';
+  const overtake=changing&&(scene.family===7||traffic==='dense');
   const original=lane(scene.start||(scene.shoulder?1:curb?lanes:1));
   const destination=scene.leftSide?-edge+1.23:edge-1.23;
-  const start={u:original,v:reverse?-14:passing?-39:-35,th:0};
+  const start={u:original,v:reverse?-14:passing?-39:junctionTram?-19:-35,th:0};
   const line=traffic==='beside'?-23:traffic==='rail'?-20:traffic==='opposite'?-24:tram==='both'?-11:-8;
   const gate=line-start.v-HALF_L;
-  const stopAt=scene.wait?gate:reverse?15:curb?35:0;
+  const stopAt=scene.wait||changed?gate:reverse?15:curb?35:0;
   let path,phase=0,choice=null,stopped=false,held=0,toggled=false,alertAt=null,brakeAt=null,brakeS=0,cruise=0,coasting=false;
   const crossing=[],moving=[];
-  let leader,rig,hazard,beacon;
+  let leader,rig,hazard,beacon,ahead,adjacent,action,equipment,returnAt,photo=false;
   const time=()=>game.t;
   const progress=()=>path?.s||0;
-  const blocked=()=>scene.wait&&((scene.stop&&!stopped)||controller&&time()<9||crossing.some(o=>o.act.s<o.clearAt));
+  const closed=()=>changed&&!photo&&time()<7;
+  const blocked=()=>closed()||scene.wait&&((scene.stop&&!stopped)||controller&&time()<9||crossing.some(o=>o.act.s<o.clearAt));
   const target=()=>yard&&phase<2?path.len-6:stopAt;
   const left=()=>target()?target()-progress():(path?.len||0)-progress()-6;
   const lightSwitch=scene.family===10&&!!scene.toggle;
@@ -26,6 +34,7 @@ function pddRoute(scene){
   const speed=()=>Math.abs(car.vel);
   const gap=()=>leader?leader.v-leader.hl-bodyPos().v-HALF_L:Infinity;
   const gapTime=()=>gap()/Math.max(speed(),0.01);
+  const aheadOfTraffic=()=>bodyPos().v-HALF_L>Math.max(ahead.v+ahead.hl,adjacent?adjacent.v+adjacent.hl:-Infinity)+2;
   const stopping=()=>blocked()||curb||reverse||yard&&phase<2;
   const needToggle=()=>!!scene.toggle&&!toggled&&
     (lightSwitch?progress()>=(fog?22:8):scene.hand?progress()>=path.enter-6:progress()>=path.exit);
@@ -42,11 +51,15 @@ function pddRoute(scene){
     /* collideOne считает касанием даже solid:false. Надземные части остаются в level.rend, их проекция на асфальт не препятствует проезду. */
     level.obs=level.obs.filter(o=>o.kind!=='pddProp'||!['tunnel','reverse','beacon','tramLight'].includes(o.model));
   }
+  function pick(n){
+    return Number.isInteger(n)&&scene.mode==='map'?scene.map[n]??null:null;
+  }
   function choose(n){
-    if(choice!==null||!Number.isInteger(n)||!scene.choices[n])return;
+    if(pdd.started||!Number.isInteger(n)||!scene.choices[n])return;
     choice=n;
-    excludeOverheads();
-    if(reverse)car.sel='R';
+    action=scene.actions?.[n];
+    path=buildPath(start.u,start.v-C2R);
+    car.sel=reverse||action==='reverse'?'R':'D';
     if(scene.toggle&&!lightSwitch&&!scene.hand){
       car.blink=n===scene.solution?'R':'L'; car.blinkTh=car.th;syncBlinkDom();
     }
@@ -66,6 +79,7 @@ function pddRoute(scene){
         add(a.u+(x-a.u)*t*t*(3-2*t),a.v+(z-a.v)*t);
       }
     }
+    const direction=['left','right','straight','reverse','u'].includes(action)?action:turn;
     if(yard){
       if(phase===0)add(u,15);
       if(phase===1){
@@ -84,14 +98,14 @@ function pddRoute(scene){
         }
         add(-1.65,-22);
       }
-    }else if(turn==='left'||turn==='right'||turn==='u'){
-      if(scene.preLeft||traffic==='rail'){
+    }else if(direction==='left'||direction==='right'||direction==='u'){
+      if(scene.preLeft&&action!=='wide'||traffic==='rail'&&choice!==1||action==='rails'){
         add(u,scene.preLeft?-32:-21);
         u=scene.preLeft?-1.65:TRAM_HW/2;
         shift(u,-7);
       }
-      const right=turn==='right',loop=turn==='u',r=loop?4.04:right?5.4:7.8,d=right?1:-1;
-      const z=loop?-2:right?-1.65-r:1.65-r;
+      const right=direction==='right',loop=direction==='u',r=loop?4.04:right?5.4:7.8,d=right?1:-1;
+      const z=loop?(action==='zebra'?-13:-2):right?(action==='second'?18:0)-1.65-r:(action==='near'?-1.65:1.65)-r;
       add(u,z);p.enter=p.len;
       for(let i=1;i<=(loop?80:40);i++){
         const a=PI*i/80;
@@ -100,14 +114,23 @@ function pddRoute(scene){
       p.exit=p.len;
       if(loop){shift(-lane(2),-16);add(-lane(2),-25);}
       else add(d*25,z+r);
-    }else if(reverse)add(u,v-24);
+    }else if(direction==='reverse')add(u,v-24);
     else if(curb){
       add(u,v+4);shift(destination,-8);add(destination,10);
     }else if(passing){
-      add(u,v+6);shift(-1.65,-16);add(-1.65,13);shift(u,32);add(u,48);
+      add(u,v+6);shift(-1.65,-16);
+      const merge=action==='early'?-14:traffic==='ahead'?returnAt:13;
+      if(merge==null)add(-1.65,114);
+      else{
+        add(-1.65,merge);
+        shift(u,merge+19);add(u,merge+35);
+      }
     }else if(changing){
-      const x=lane(scene.end);
-      add(u,-28);shift(x,-10);add(x,23);
+      const n=Number.isInteger(action)?action:scene.end;
+      const x=Math.sign(n)*lane(Math.abs(n));
+      add(u,-28);shift(x,-10);
+      if(action==='behind')shift(u,9);
+      add(action==='behind'?u:x,overtake?110:23);
     }else add(u,limit?455:follow?62:28);
     return p;
   }
@@ -128,8 +151,7 @@ function pddRoute(scene){
     const main=traffic==='right'||traffic==='truckRight'||traffic==='emergency';
     if(main){
       const siren=traffic==='emergency';
-      const second=pilot&&(pddProgress().attempts?.[pdd.lesson.id]&1);
-      const x=second?14:18;
+      const x=pilot&&second?14:18;
       const approach=siren&&(!pilot||second)?5:3.4;
       const first=vehicle(b,siren?'emergency':traffic==='truckRight'?'truck':'car',x,1.65,-90,approach,-65,1.65,pilot?x+edge+HALF_L:27);
       if(siren){
@@ -170,7 +192,7 @@ function pddRoute(scene){
     if(tram==='opposite')vehicle(b,'tram',-1.6,18,180);
     if(tram==='both')vehicle(b,'tram',21,1.6,-90);
     if(tram==='left')vehicle(b,'tram',-19,-1.6,90);
-    if(tram==='right')vehicle(b,'tram',19,1.6,-90);
+    if(tram==='right')vehicle(b,'tram',junctionTram?15:19,1.6,-90,changed?4.5:0);
     if(tram==='parallel'||tram==='blocked')vehicle(b,'tram',1.6,-16,0);
     if(traffic==='rail')vehicle(b,'tram',1.6,-19,0,4.1,0,0,33);
     if(traffic==='opposite'||traffic==='oncoming')vehicle(b,'car',-1.65,17,180,6,-1.65,-72,traffic==='opposite'?47:0);
@@ -178,8 +200,8 @@ function pddRoute(scene){
       vehicle(b,'truck',original,-2,0);
       for(let i=0;i<4;i++)b.obs.push(cone(0.7+i*0.52,-10+i));
     }else if(traffic==='ahead'||traffic==='dense'||passing){
-      vehicle(b,passing&&scene.family!==7?'car':'truck',original,-9,0,2.1,original,75);
-      if(traffic==='dense')vehicle(b,'other',lane(3),-5,0,2.35,lane(3),70);
+      ahead=vehicle(b,passing&&scene.family!==7?'car':'truck',original,-9,0,2.1,original,75);
+      if(traffic==='dense')adjacent=vehicle(b,'other',lane(3),-5,0,2.35,lane(3),70);
     }
     if(traffic==='beside')vehicle(b,'other',lane(1),-33,0,5.3,lane(1),73,21);
     if(traffic==='bus')vehicle(b,'bus',lane(2),-14,0,3,lane(2),70);
@@ -229,7 +251,7 @@ function pddRoute(scene){
       else prop(b,'panel',edge+0.8,at,1.36,0.2,3.2);
     }
     if(traffic==='emergency')b.obs.push(sign('main',edge+0.65,-13,PI));
-    if(scene.light)b.obs.push({...trafficLight(edge+0.55,-8,PI),pddLight:'green'});
+    if(scene.light)b.obs.push({...trafficLight(edge+0.55,-8,PI),pddLight:changed?'red':'green'});
     if(scene.blink)prop(b,'blinker',edge+0.65,-7);
     if(scene.main)prop(b,'priority',edge+0.6,at,1,0.2,1.68);
     if(tram==='blocked'||traffic==='rail')prop(b,'tramLight',1.6,-7,1.44,0.28,5.3);
@@ -282,6 +304,7 @@ function pddRoute(scene){
     return 'fwd';
   }
   function guide(){
+    if(!pdd.started&&!changed&&scene.mode==='map'&&choice!=null)return pddHint(scene.choices[choice]+' · '+(MOB?'Газ справа':'Газ ↑ / W'),'fwd');
     const key=pedal(),gas=MOB?'Газ справа':'Газ ↑ / W',brake=MOB?'Тормоз слева':'Тормоз ↓ / S';
     let cue;
     if(needToggle())cue=lightSwitch?(fog?'Включи выбранный свет в тумане':'Включи фары до въезда в тоннель'):scene.hand?'Убери руку перед поворотом':'Поворот завершён. Выключи указатель';
@@ -289,14 +312,14 @@ function pddRoute(scene){
     else if(emergency)cue=gas+' · при опасности сразу тормози';
     else if(limit)cue=Math.round(speed()*3.6)+' из '+limit+' км/ч · '+(key==='coast'?'отпусти газ':gas);
     else if(stopping()){
-      const where=yard?phase?'во дворе':'за въездом':blocked()?controller?'перед линией':'до пересечения':'в рамке';
+      const where=yard?phase?'во дворе':'за въездом':blocked()?controller||changed?'перед линией':'до пересечения':'в рамке';
       cue=key==='back'?(speed()>0.05?brake+' · остановись '+where:scene.wait?'Держи тормоз · жди просвета':'Держи тормоз')
         :(car.sel==='R'?'Назад · ':'')+gas+' · до остановки '+pddMetres(left());
     }else if(follow)cue=(key==='back'?brake:gas)+' · интервал '+(speed()<1?'—':gapTime().toFixed(1).replace('.',',')+' с');
     else if(yard)cue='Двор свободен · '+gas;
-    else if(scene.wait&&progress()<gate+2)cue='Путь свободен · '+gas;
+    else if((scene.wait||changed)&&progress()<gate+2)cue='Путь свободен · '+gas;
     else if(controller&&scene.wait)cue='Жест изменился · '+gas;
-    else if(scene.family===10)cue=(lightSwitch&&!toggled?(fog?'До тумана':'До тоннеля'):scene.choices[choice])+' · '+gas;
+    else if(scene.family===10)cue=(lightSwitch&&!toggled?(fog?'До тумана':'До тоннеля'):scene.choices[direct?scene.solution:choice])+' · '+gas;
     else cue=gas+' · '+({left:'поворот налево',right:'поворот направо',u:'разворот',pass:'следи за встречной',lane:'проверь зеркала'}[turn]||'держи направление');
     pddHint(cue,key);
   }
@@ -305,7 +328,8 @@ function pddRoute(scene){
     pddFinish('route');
   }
   function succeed(){
-    if(!pilot&&choice!==scene.solution)return fail(scene.fail);
+    if(changing&&Math.abs(bodyPos().u-lane(scene.end))>0.5)return fail(scene.fail);
+    if((passing||overtake)&&ahead&&!aheadOfTraffic())return fail(scene.fail);
     if(scene.toggle&&!toggled)return fail(scene.fail);
     pddFinish('safe');
   }
@@ -323,6 +347,11 @@ function pddRoute(scene){
     for(const o of moving)o.v+=dt*2.35;
   }
   function assist(dt){
+    if(passing&&ahead&&action!=='early'&&returnAt==null&&car.rv>10&&aheadOfTraffic()){
+      returnAt=car.rv+3.45;
+      path=buildPath(start.u,start.v-C2R);
+      examPathProject(path,{u:car.ru,v:car.rv});
+    }
     const target=trafPose(path,Math.min(path.len,path.s+3.45),{});
     const r=ruv(car.th),x=target.u-car.ru,z=target.v-car.rv;
     const turnAngle=Math.atan2(2*CAR.wheelbase*(x*r.u+z*r.v),x*x+z*z);
@@ -361,13 +390,50 @@ function pddRoute(scene){
       succeed();
     }
   }
+  function decisionError(){
+    if(direct)return;
+    const c=bodyPos(),s=progress();
+    if(scene.family===10||scene.flash||scene.horn||pic==='5.23.1'){
+      const point=lightSwitch?(fog?22:8):pic==='5.23.1'?18:passing?3:0;
+      if(!equipment&&s>=point&&(!lightSwitch||toggled)){
+        equipment={kind:action,at:s};
+        if(action==='horn'&&SND&&AU.on)sndHorn(SND,AC.currentTime,0,1,0.25);
+      }
+      if(equipment&&s>=point+3&&equipment.kind!==scene.actions[scene.solution]||
+        lightSwitch&&!equipment&&s>=(fog?31:24.75)&&action!==scene.actions[scene.solution])return scene.fail;
+      return;
+    }
+    if(timing){
+      if(action==='second'&&c.v>=-3)return scene.fail;
+      return;
+    }
+    if(changing){
+      const u=lane(scene.end);
+      if((scene.end===scene.start&&Math.abs(c.u-u)+HALF_W>LANE_W/2)||s>21&&Math.abs(c.u-u)>1.55)return scene.fail;
+      if(action==='behind'&&s>29&&ahead.v>c.v)return scene.fail;
+      return;
+    }
+    if(action==='early'&&c.u>-0.8&&c.v>-14&&ahead.v+ahead.hl>c.v-HALF_L)return scene.fail;
+    if(scene.actions){
+      if(action==='reverse'&&c.v<start.v-1)return scene.fail;
+      if(scene.preLeft&&c.v>-11&&c.u>0||tram==='empty'&&c.v< -4&&c.u<axis)return scene.fail;
+      if(scene.zebra&&c.v< -7&&Math.abs(car.th)>0.26&&Math.abs(car.th)<PI/2)return scene.fail;
+      if(scene.crossOneWay&&turn==='left'&&c.u< -6&&c.v<0)return scene.fail;
+      if(turn==='straight'&&Math.abs(car.th)>0.26)return scene.fail;
+      if(turn==='right'&&c.v>-3&&car.th<0.25)return scene.fail;
+      if(turn==='left'&&c.v>-2&&car.th> -0.22)return scene.fail;
+      if(turn==='left'&&car.th< -1.9||turn==='u'&&c.u< -5&&Math.abs(car.th)<1.7)return scene.fail;
+      return;
+    }
+    if(choice!==scene.solution&&s>=(scene.wait?gate-0.3:scene.junction?19:curb?20:7))return scene.fail;
+  }
   function move(dt){
-    if(pdd.result||!pilot&&choice==null)return;
-    if(pilot&&!time())excludeOverheads();
+    if(pdd.result||!direct&&choice==null)return;
+    if(!time())excludeOverheads();
     if(!time()&&traffic==='emergency'&&SND&&AU.on){
       for(let i=0;i<6;i++)sndTone(SND,AC.currentTime+i*0.41,SND.inn,i%2?880:590,0.4,0.055,'sine');
     }
-    if(!time()&&scene.horn&&choice===scene.solution&&SND&&AU.on)sndHorn(SND,AC.currentTime,0,1,0.25);
+
     level.vmax=limit?(limit+15)/3.6:emergency||follow||passing?10:changing?7.2:5.05;
     trafficStep(dt);
     if(curb&&scene.downhill&&speed()===0&&held>0){
@@ -375,7 +441,13 @@ function pddRoute(scene){
     }else assist(dt);
     game.t+=dt;
     if(scene.toggle&&!lightSwitch&&!scene.hand&&!toggled)car.blink=choice===scene.solution?'R':'L';
-    if(!pilot&&choice!==scene.solution&&progress()>=(lightSwitch?fog?31:24.75:scene.wait?gate-0.3:scene.junction?19:curb?20:7))return fail(scene.fail);
+    if(junctionTram&&progress()>3&&progress()<10.1){
+      const fraction=clamp((progress()-3)/7,0,1);
+      opt.fpFov=37+25*fraction;
+      opt.fpYaw=rad(10)*(1-fraction);
+    }
+    const error=decisionError();
+    if(error)return fail(error);
     if(game.hits||COL_ST.touch)return fail('Произошло касание. Проверь зазор и выбери безопасный момент.');
     if(path.off>1.45)return fail('Машина вышла за пределы траектории. Снизь скорость перед манёвром.');
     if(pilot&&blocked()&&left()<0){
@@ -383,6 +455,7 @@ function pddRoute(scene){
       pdd.hazard=police?'Машина ДПС ещё на перекрёстке':'Встречная едет прямо';
       return fail(police?'Пропусти машину ДПС с маячком и сиреной. Затем пропусти встречную.':'Прежде чем повернуть налево, пропусти встречную.');
     }
+    if(closed()&&left()<0)return fail(controller?'Ты пересёк линию до разрешающего жеста.':'Ты пересёк линию на красный свет.');
     if(blocked()&&left()<0)return fail(controller?'Стоп-линия пересечена до разрешающего жеста.':
       scene.stop?'Подъедь к треугольникам и остановись до них.':'Выезд слишком рано. Тормози до пересечения траекторий и дождись свободного пути.');
     if(stopping()){
@@ -403,7 +476,7 @@ function pddRoute(scene){
     if(follow&&gapTime()<2)return fail('Интервал стал меньше двух секунд. Приближаясь к грузовику, сбавь скорость.');
     if(lightSwitch&&!toggled&&progress()>=(fog?31:24.75))return fail(fog?'В тумане выбранный свет не был включён.':'До въезда в тоннель нужно включить фары.');
     if(scene.toggle&&!lightSwitch&&!toggled&&progress()>(scene.hand?path.enter+0.5:path.exit+7))return fail(scene.fail);
-    if(progress()>=path.len-6)return succeed();
+    if(overtake&&bodyPos().v>=17&&aheadOfTraffic()||progress()>=path.len-6)return succeed();
   }
   function panelImage(code){
     return imgCanvas('pdd-board-'+code,192,192,g=>{
@@ -579,11 +652,15 @@ function pddRoute(scene){
         if(!trailer)box(d*0.89,1.14,o.hl,0.19,0.085,0.045,white);
       }
     }else if(model==='controller'){
-      const raised=controller!=='side'||scene.wait&&time()>=9;
-      const front=controller==='frontArm';
+      const raised=!closed()&&(controller!=='side'||scene.wait&&time()>=9);
+      const front=controller==='frontArm'||junctionTram&&closed();
       emitPed({...o,col:dark,pants:dark,yaw:front?PI:PI/2});
       pushBox(u,1.27,v,0.206,0.105,0.223,0,[186,219,38]);
       pushBox(u,1.76,v,0.147,0.047,0.146,0,white);
+      if(closed()&&!junctionTram){
+        pushBox(u-0.22,1.83,v,0.07,0.48,0.07,0,dark);
+        pushBox(u-0.22,2.24,v,0.075,0.1,0.075,0,white);
+      }
       if(raised){
         const x=front?u-0.25:u,z=front?v:v+0.22;
         for(let j=1;j<=6;j++){
@@ -654,18 +731,18 @@ function pddRoute(scene){
         wash.addColorStop(0.35,'rgba(226,237,240,'+0.66*visibility+')');
         wash.addColorStop(1,'rgba(209,224,233,'+0.3*visibility+')');
       }else{
-        const lit=choice===scene.solution&&(!lightSwitch||toggled);
+        const lit=(direct||action==='low'||action==='lowFog'||scene.vehicle==='tow')&&(!lightSwitch||toggled);
         wash.addColorStop(0,lit?'rgba(246,236,191,.14)':'rgba(8,19,33,.52)');
         wash.addColorStop(0.58,night?'rgba(11,24,55,.65)':'rgba(8,20,42,.35)');
         wash.addColorStop(1,night?'rgba(6,14,39,.84)':'rgba(7,18,40,.55)');
       }
       cover(wash);
     }
-    if(choice!==null&&scene.flash&&choice===scene.solution&&s>2&&s<6&&Math.sin(time()*19)>0)cover('rgba(255,251,226,.21)');
-    if(choice!==null&&(scene.family===10||scene.toggle)){
+    if(equipment?.kind==='flash'&&s<equipment.at+4&&Math.sin(time()*19)>0)cover('rgba(255,251,226,.21)');
+    if((choice!==null||direct)&&(scene.family===10||scene.toggle||equipment)){
       const on=lightSwitch?toggled:!scene.toggle||!toggled;
-      const font=Math.max(11,Math.round(Math.min(W,H)*0.031));
-      const text=on?scene.choices[choice]:lightSwitch?'ДХО':'Сигнал выключен';
+      const font=Math.max(14,Math.round(Math.min(W,H)*0.031));
+      const text=on?scene.choices[direct?scene.solution:choice]:lightSwitch?'ДХО':'Сигнал выключен';
       ctx.font='600 '+font+'px system-ui';ctx.textBaseline='middle';
       const x=W*0.054,y=H*0.35;
       ctx.fillStyle='rgba(9,24,34,.86)';
@@ -695,6 +772,12 @@ function pddRoute(scene){
     return true;
   }
   function camera(){
+    photo=true;
+    if(changed)for(const o of level.rend)if(o.pddLight)o.pddLight='green';
+    if(junctionTram){
+      const eye={x:-4.2,y:2.45,z:-14};
+      return setCam(eye,{x:eye.x,y:1.44,z:0},null,Math.atan(VP.h/VP.w*0.7)*360/PI);
+    }
     const close=controller&&!tram;
     const advance=traffic==='beside'?-8:close?20:scene.junction&&!tram&&traffic!=='emergency'?lanes>=3?5:10:0;
     const side=traffic==='turnRightSide';
@@ -703,13 +786,35 @@ function pddRoute(scene){
     setCam(eye,{x:eye.x,y:1.68,z:eye.z+10},null,Math.atan(VP.h/VP.w*width)*360/PI);
   }
   function info(){
+    if(changed&&progress()<=gate)return controller?(closed()?junctionTram?'Регулировщик лицом, руки опущены':'Рука поднята вверх':'Жест изменился'):(closed()?'Красный сигнал':'Зелёный сигнал');
     if(warning())return 'Опасность!';
+    if(equipment||!pdd.started&&scene.mode==='map'&&choice!=null)return scene.choices[choice];
     if(limit)return Math.round(speed()*3.6)+' км/ч';
     if(follow&&speed()>=1)return 'Интервал '+gapTime().toFixed(1).replace('.',',')+' с';
     if(curb||reverse||scene.stop)return 'До ориентира '+pddMetres(left());
     if(fog&&progress()>=22)return 'Туман';
   }
-  return {world,move,guide,info,left,pedal,needToggle,toggle,emit,draw,camera,diagram,...(pilot?{pilot}:{choose})};
+  function caption(){
+    const label=scene.outcome;
+    if(changed&&junctionTram)return 'Трамвай проехал. Ты повернул после смены жеста';
+    if(limit)return label+' · '+Math.round(speed()*3.6)+' км/ч';
+    if(scene.reaction)return label+' · '+(brakeAt-alertAt).toFixed(2).replace('.',',')+' с';
+    if(scene.distance)return label+' · '+pddMetres(progress()-22);
+    if(follow&&!pic)return label+' · '+gapTime().toFixed(1).replace('.',',')+' с';
+    return label;
+  }
+  function capture(){
+    if(pilot)return time()>=5.5;
+    if(junctionTram)return changed?time()>=0.8:progress()>=2;
+    if(emergency)return warning();
+    if(curb||reverse)return left()<=9;
+    if(limit)return progress()>=7;
+    if(scene.toggle)return needToggle()||toggled;
+    if(scene.wait||timing)return progress()>=Math.max(1,gate-6);
+    return progress()>=(scene.junction?17:changing||passing?13:7);
+  }
+  return {world,move,guide,info,left,pedal,needToggle,toggle,emit,draw,camera,diagram,pick,caption,capture,view,
+    ...(pilot?{pilot}:direct?{}:{choose})};
 }
 
 function pddPositions(id){

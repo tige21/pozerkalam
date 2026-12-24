@@ -4,6 +4,7 @@ import path from 'node:path';
 import {listen} from './pdd-studio.mjs';
 import {catalog} from './pdd-studio/catalog.mjs';
 import {checkCoasting} from './pdd-coasting.mjs';
+import {installDecisionDriver} from './pdd-decisions-check.mjs';
 
 const pw=createRequire(path.resolve(process.env.PW_DIR||'/tmp/pw','package.json'))('playwright-core');
 const server=await listen(0,false,true);
@@ -14,6 +15,7 @@ page.on('pageerror',e=>errors.push(e.message));
 page.on('console',m=>{if(m.type()==='warning'&&m.text().startsWith('[pdd]'))errors.push(m.text());});
 try{
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.evaluate(installDecisionDriver);
   const old=await page.evaluate(()=>{
     if(!pddPaid()||!pddValid(pddPack)||pddValid({...pddPack,version:1})||pddValid({...pddPack,items:pddPack.items.slice(1)}))throw Error('Проверка пакета');
     const key=pddKey();
@@ -135,7 +137,7 @@ try{
       doAct('pdd:select:'+q.answer);
       if(pddSelected.solo)doAct('pdd:reveal');
       doAct('pdd:wheel');
-      $('pddChoices').children[q.scene.solution].click();
+      choosePractice();
       let release=false;
       for(let frame=0;frame<fps*40&&!paused;frame++){
         if(frame%Math.round(fps*0.2)===0){
@@ -161,7 +163,7 @@ try{
       pddGo(q.id);
       doAct('pdd:select:'+q.answer);
       doAct('pdd:wheel');
-      if(!pdd.engine.pilot)$('pddChoices').children[s.solution].click();
+      if(!pdd.engine.pilot)choosePractice();
       for(let t=0;t<2700&&!paused;t++){
         input.fwd=true;
         input.back=false;
@@ -175,13 +177,35 @@ try{
   assert.equal(noBrake,41);
   console.log('✓ В 41 упражнении одного газа недостаточно (@app-pdd-route-input)');
   await page.setViewportSize({width:568,height:320});
+  const clues={
+    '11/15':'первым','12/15':'машину справа','38/13':'обе машины','32/8':'со двора','38/5':'жёлтой линии',
+    '34/12':'перехода','29/12':'конус','24/16':'шлагбаума','27/16':'рельса','1/5':'треугольниками',
+    '3/15':'трамвая А','28/15':'грузовика справа','18/14':'легковую','25/15':'справа','5/2':'на спуске',
+    '22/12':'края дороги','35/12':'за знаком','18/3':'до знака','11/19':'бордюру','36/12':'остановка слева',
+    '14/12':'на мосту','22/5':'краевую линию','31/12':'на обочине','27/13':'трамва','36/13':'жесте',
+    '34/13':'трамва','31/13':'жеста','6/13':'с попутных путей','13/13':'трамва','18/13':'встречная',
+    '39/6':'жесту','37/6':'первый проезд','10/8':'левого края','33/9':'односторонней','8/9':'развернулся',
+    '26/8':'из левой полосы','20/9':'во двор','14/8':'дальний ряд','37/9':'остановку','8/8':'рельс',
+    '28/9':'задним ходом','16/2':'правый двор','24/9':'за переходом','29/16':'левой попутной',
+    '37/8':'машины слева','28/5':'велополосу','28/10':'грузовик','13/16':'автобусу','30/10':'средний ряд',
+    '37/10':'грузовик','8/5':'двойной прерывистой','40/10':'мопеда','5/11':'обгона грузовика',
+    '7/11':'попутной полосе','19/11':'слева','27/11':'интервал','25/10':'за городом','39/10':'автомагистрали',
+    '5/10':'с прицепом','38/10':'буксировке','33/3':'грузовик','16/4':'мокрой дороге','27/5':'разметкой',
+    '35/20':'реакция','26/20':'интервал','20/19':'абс','39/20':'остановочный путь','29/17':'ходовыми огнями',
+    '34/17':'ближний свет','31/17':'противотуманные фары','13/17':'задние противотуманные',
+    '8/17':'ближним светом','19/17':'габариты','23/17':'тоннелем','20/17':'в тумане','15/17':'гудком',
+    '19/7':'указатель','25/17':'светом','13/7':'руку','21/17':'без гудка','24/4':'у знака Б',
+    '8/3':'у знака Б','13/4':'табличкой','36/4':'вдоль тротуара','9/4':'автомагистраль','17/3':'100 м','5/1':'сплошную'
+  };
+  assert.deepEqual(Object.keys(clues).sort(),drives.map(q=>q.pair).sort());
   const failures=[];
-  for(const {id} of drives){
+  for(const {id,pair} of drives){
     try{
-      await page.evaluate(id=>{
+      await page.evaluate(({id,clue})=>{
         pddGo(id);
         const q=pddCurrent(),s=q.scene,route=s.kind==='route';
-        const origin=game.li;
+        const origin=game.li,timing=s.family===4&&!s.wait;
+        if(timing)(pddProgress().attempts??={})[id]=1;
         doAct('pdd:select:'+q.answer);
         doAct('pdd:wheel');
         for(const ok of id==='b11q15'?[true]:[false,true]){
@@ -192,11 +216,7 @@ try{
           if(s.traffic==='emergency'&&!level.rend.some(o=>o.model==='beacon'))throw Error('Нет маяка');
           if(s.weather==='tunnel'&&!level.rend.some(o=>o.model==='tunnel'))throw Error('Нет тоннеля');
           if(engine.pilot&&$('pddChoices').childElementCount)throw Error('Повторный вопрос');
-          if(route&&!engine.pilot){
-            const buttons=$('pddChoices').querySelectorAll('button');
-            if(buttons.length!==s.choices.length||!buttons[0].offsetHeight)throw Error('Манёвр');
-            buttons[ok?s.solution:(s.solution+1)%buttons.length].click();
-          }
+          if(route&&!engine.pilot)choosePractice(ok||timing);
           if(s.toggle&&!$('pddChoices').firstElementChild?.offsetHeight)throw Error('Нет кнопки переключения');
           for(let t=0;t<30;t++)simTick(1/60);
           if(car.vel||(!engine.pilot&&game.t)||pdd.result)throw Error('Старт без ввода');
@@ -208,6 +228,7 @@ try{
               s.kind==='rail'||s.kind==='nearZebra'?d<=18:d<=9.5);
             input.fwd=ok&&route?engine.pedal()==='fwd':!input.back;
             simTick(1/60);
+            if(ok&&!paused&&!pdd.stillFrame&&engine.capture())render(0);
             const c=bodyPos();
             moved=Math.max(moved,Math.hypot(c.u-start.u,c.v-start.v));
           }
@@ -222,19 +243,26 @@ try{
             throw Error('Разбор или основная кнопка · '+frame?.innerText);
           if(box.top<innerHeight*.54||box.bottom>innerHeight+1)
             throw Error('Панель · верх '+box.top+' из '+innerHeight+' · '+caption);
+          if(ok){
+            if(!pdd.stillFrame||!frame.contains(pdd.stillFrame))throw Error('Не сохранён решающий кадр');
+            if(/Заезд пройден/.test(caption)||!caption.toLowerCase().includes(clue.toLowerCase()))
+              throw Error('Нет объяснения результата · '+caption);
+            if(s.limit&&!caption.includes('км/ч'))throw Error('Нет измерения скорости');
+            if(['rail','nearZebra'].includes(s.kind)&&!caption.includes(' м'))throw Error('Нет расстояния');
+          }
           if(ok&&s.reaction){
             doAct('pdd:details');
             if(!pdd.reasonText?.startsWith('Реакция')||!ovCard.innerText.includes(pdd.reasonText))throw Error('Пропало время реакции');
           }
           if(!ok){
-            if(route&&(pdd.result!=='route'||(engine.pilot?!pdd.hazard:pdd.reasonText!==s.fail)))throw Error('Причина '+pdd.result+' '+pdd.reasonText);
+            if(route&&(pdd.result!=='route'||(engine.pilot?!pdd.hazard:timing||s.mode==='drive'?!pdd.reasonText:pdd.reasonText!==s.fail)))throw Error('Причина '+pdd.result+' '+pdd.reasonText);
             doAct('pdd:retry');
           }
         }
         if(!JSON.parse(localStorage.getItem(pddKey())).passed.includes(id))throw Error('Не сохранён заезд');
         doAct('pdd:advance');
         if(!pddProgress().passed.includes(id)||game.li!==origin||pdd)throw Error('Выход');
-      },id);
+      },{id,clue:clues[pair]});
     }catch(e){failures.push(id);console.log('Ошибка',id,e.message.split('\n').slice(0,2).join(' '));}
   }
   assert.deepEqual(failures,[]);

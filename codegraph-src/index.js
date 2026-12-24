@@ -1265,6 +1265,19 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
 "use strict";
 /* ---------- canvas ---------- */
 const canvas = document.getElementById('view');
@@ -3483,16 +3496,21 @@ function mirImgLoad(){
   }
 }
 const CABIN_OLD=/[?&]cabin=old/.test(location.search);
-const FACE85='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?_,~()[]{}@%$#';
+const FACE90="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?_,~()[]{}@%$#';|\u0060\\\\";
+
 function unpackFace(s){
-  const bytes=new Uint8Array(s.length/5*4);
-  const view=new DataView(bytes.buffer);
-  for(let i=0,j=0;i<s.length;j+=4){
-    let v=0;
-    for(let n=0;n<5;n++) v=v*85+FACE85.indexOf(s[i++]);
-    view.setUint32(j,v);
+  if(s.length%2)throw Error('Оборвана запись грани');
+  const bytes=new Uint8Array(Math.ceil(s.length*13/16));
+  let bits=0,size=0,j=0;
+  for(let i=0;i<s.length;i+=2){
+    const value=FACE90.indexOf(s[i])*90+FACE90.indexOf(s[i+1]);
+    bits|=(value<4096?value:value+92)<<size;
+    size+=value<92?12:13;
+    while(size>=8){bytes[j++]=bits&255;bits>>>=8;size-=8;}
   }
-  return bytes.subarray(0,8+view.getUint32(4,true));
+  const len=8+new DataView(bytes.buffer).getUint32(4,true);
+  if(len>j||j-len>1)throw Error('Неверный размер грани');
+  return bytes.subarray(0,len);
 }
 
 async function decodeAsset(img){
@@ -9749,11 +9767,13 @@ function pddTrial(scene){
     }
     if(bodyPos().v-HALF_L>TRAM_HW+LANE_W)pddFinish('safe');
   }
-  function camera(){
+  function camera(compare){
+    if(compare)return setCam({x:-2,y:2.1,z:-23},{x:-3.3,y:1.65,z:-13},null,28);
     const eye={x:-1.1,y:3.1,z:-27};
     setCam(eye,{x:eye.x,y:2.55,z:eye.z+10},null,Math.atan(VP.h/VP.w*0.85)*360/PI);
   }
-  return {world,emit,camera,move,guide,left,pedal,pilot:true};
+  const capture=()=>scene.wait?game.t>=5.5:left()<3;
+  return {world,emit,camera,move,guide,left,pedal,capture,pilot:true};
 }
 function pddMetres(d){return (Math.floor(Math.max(0,d)*10)/10).toFixed(1).replace('.',',')+' м';}
 function pddHint(text,pedal){
@@ -9811,12 +9831,42 @@ function pddWorld(stage){
 let pddBook=null, pddOwner='', pddOrder=0;
 let pddVisit={returning:false,helped:false,completed:false};
 const PDD_OFFER='ticket';
-let pddViewed;
+let pddViewed,pddLaunch='menu',pddOfferSeen;
 function pddTags(id){
   const row=PDD_ROWS.find(r=>r[0]===id);
-  return {via:'pdd',topic:'series',offer:PDD_OFFER,trial:PDD_TRIAL[0].id==='yard'?'classic':'priority',id,mode:id?(row?.[3]?'theory':'drive'):undefined};
+  return {via:'pdd',topic:'series',launch:pddLaunch,offer:PDD_OFFER,trial:PDD_TRIAL[0].id==='yard'?'classic':'priority',id,mode:id?(row?.[3]?'theory':'drive'):undefined};
 }
-function pddOpen(){
+function pddOfferTags(source){
+  const tags={source,launch:pddLaunch};
+  if(source==='results'){
+    const {drives,skipped}=pddRoundStats();
+    tags.summary=pddMissed().length?'mistakes':drives===2?'clean':skipped===2?'skips':'mixed';
+    tags.drives=drives;
+    tags.forecast=!!pddGuess();
+  }
+  return tags;
+}
+function pddOrigin(p){
+  const tags={source:['catalog','results'].includes(p?.source)?p.source:'unknown',
+    launch:['menu','landing'].includes(p?.launch)?p.launch:'unknown'};
+  if(tags.source==='results'){
+    if(['clean','mistakes','skips','mixed'].includes(p.summary))tags.summary=p.summary;
+    if([0,1,2].includes(p.drives))tags.drives=p.drives;
+    if(typeof p.forecast==='boolean')tags.forecast=p.forecast;
+  }
+  return tags;
+}
+function pddGuessChanged(){
+  track('pdd_forecast',{...pddTags('b38q13'),...pddOfferTags('results')});
+}
+function pddEnter(launch){
+  pddOpen(launch);
+  menuGo('pdd','series','main');
+  if(!pddCurrent()&&entitled(PAYWALL.product)&&pddTarget()!=='end')pddMore(pddTarget());
+}
+function pddOpen(launch='menu'){
+  pddLaunch=launch;
+  pddOfferSeen=false;
   const book=pddProgress();
   pddOrder=book.order || 0;
   if(pddVisit.owner!==pddOwner)
@@ -9878,6 +9928,16 @@ function pddRead(key){
         book[name]={};
         for(const id of PDD_ALL)if([0,1].includes(values?.[id]))book[name][id]=values[id];
       }
+      if(data.driveOnly){
+        book.driveOnly={};
+        let invalid=false;
+        for(const [id,n] of Object.entries(data.driveOnly)){
+          if(book.missed?.includes(id)&&book.live[id]!=null&&Number.isInteger(n)&&n>=0&&n<6)book.driveOnly[id]=n;
+          else invalid=true;
+        }
+        if(invalid)console.warn('[pdd] неверный повтор за рулём');
+      }
+      book.guess=pddGuess(data);
       book.trial=data.trial;
       book.skipped=book.skipped?.filter(id=>!book.passed?.includes(id)&&book.live[id]==null);
       book.total=data.total;
@@ -10007,7 +10067,10 @@ function pddIntent(intent){
   return intent?.via==='pdd' && intent.li===levelAt(31) && intent.mode==='practice' && ['result','card','series'].includes(intent.topic);
 }
 function pddReturn(intent,focus=true){
-  if(intent.topic==='series')return menuGo('pdd','series','main');
+  if(intent.topic==='series'){
+    pddLaunch=pddOrigin(intent).launch;
+    return menuGo('pdd','series','main');
+  }
   const result=intent.topic==='result' && pddNext()==='done';
   menuGo('pdd',result?'result':null,'main');
   if(focus){
@@ -10022,17 +10085,26 @@ function pddAfterLogin(intent){
   const book=pddProgress();
   const trial=guest || pddRead('pz_pdd_1_guest');
   if(intent.topic==='series'){
+    if(entitled(PAYWALL.product)&&pddSavedTarget(book))return;
     const free=PDD_TRIAL.map(q=>q.id);
     const merge=name=>[...new Set([...(book[name]||[]),...free.filter(id=>trial[name]?.includes(id))])];
     book.seen=!!(book.seen||trial.seen);
     for(const k of ['answers','live'])for(const id of free)if(trial[k]?.[id]!=null)(book[k]??={})[id]??=trial[k][id];
+    for(const id of free)if(trial.driveOnly?.[id]!=null&&!book.missed?.includes(id)&&!book.solo?.includes(id))
+      (book.driveOnly??={})[id]=trial.driveOnly[id];
     for(const name of ['passed','missed','solo'])book[name]=merge(name);
     book.skipped=merge('skipped').filter(id=>!book.passed.includes(id)&&book.live?.[id]==null);
     for(const id of free)if(trial.attempts?.[id]){
       const counts=book.attempts??={};
       counts[id]=Math.max(counts[id]||0,trial.attempts[id]);
     }
-    if(!book.queue&&free.includes(trial.cursor)&&!book.passed.includes(trial.cursor))book.cursor=trial.cursor;
+    if(intent.source==='results'&&intent.qid==='b38q13'&&intent.summary==='clean'){
+      book.guess=pddGuess(intent);
+      if(!book.queue?.length&&free.every(id=>book.passed.includes(id))){
+        book.cursor='end';
+        book.total=free.length;
+      }
+    }else if(!book.queue&&free.includes(trial.cursor)&&!book.passed.includes(trial.cursor))book.cursor=trial.cursor;
     pddSave();
     return;
   }
@@ -10057,14 +10129,20 @@ const PDD_ROWS=PDD_TOPICS.flatMap(([,rows])=>rows);
 const PDD_IDS=PDD_FIRST.concat(PDD_ROWS.map(([id])=>id).filter(id=>!PDD_FIRST.includes(id)));
 const PDD_EXTRA=PDD_TRAIN.map(([id])=>id),PDD_ALL=PDD_IDS.concat(PDD_EXTRA);
 function pddValid(pack){
-  if(pack?.version!==3||typeof pack.course!=='function'||typeof pack.route!=='function'||typeof pack.positions!=='function'||!Array.isArray(pack.items)||!Array.isArray(pack.extras)
+  if(pack?.version!==4||typeof pack.course!=='function'||typeof pack.route!=='function'||typeof pack.positions!=='function'||!Array.isArray(pack.items)||!Array.isArray(pack.extras)
     ||pack.items.length!==PDD_IDS.length-PDD_TRIAL.length||pack.extras.length!==PDD_EXTRA.length)return false;
   return [...PDD_TRIAL,...pack.items,...pack.extras].every((q,i)=>{
     if(!q||q.id!==PDD_ALL[i]||!q.question||!q.title||!q.rule||!q.why||!Array.isArray(q.answers)||q.answers.length<2||
        !Number.isInteger(q.answer)||!q.answers[q.answer])return false;
+    if(q.id==='b38q13'){
+      const keys=Object.keys(PDD_GUESSES);
+      if(!Array.isArray(q.guesses)||q.guesses.length!==keys.length||q.answers.length!==keys.length||!keys.every(k=>q.guesses.includes(k)))return false;
+    }
     if(PDD_ROWS.find(([id])=>q.id===id)?.[3])return !q.scene;
     const s=q.scene;
-    return s?.kind==='route'?!!s.task&&!!s.fail&&Array.isArray(s.choices)&&s.choices.length>1&&!!s.choices[s.solution]:
+    return s?.kind==='route'?!!s.task&&!!s.fail&&Array.isArray(s.choices)&&s.choices.length>1&&!!s.choices[s.solution]&&
+      (PDD_TRIAL.includes(q)||['act','drive'].includes(s.mode)||s.mode==='map'&&Array.isArray(s.map)&&s.map.length===q.answers.length&&
+        s.map.every(n=>n===null||Number.isInteger(n)&&!!s.choices[n])):
       ['yard','curb','rail','nearZebra','dropRail','cross','ped','stop','red','green'].includes(s?.kind)&&!!s.objects?.length;
   });
 }
@@ -10130,6 +10208,7 @@ function pddTopics(open){
   ovCard.querySelector('.pdd-page').inert=open;
   button.setAttribute('aria-expanded',open);
   if(open)pddRestoreShelf(nav);
+  else if($('pddEnd'))requestAnimationFrame(recordPrompt);
   (open?nav.querySelector('[aria-current]')||nav.querySelector('summary'):button).focus({preventScroll:true});
 }
 window.addEventListener('resize',()=>{
@@ -10150,6 +10229,17 @@ function pddMissed(){
   const {missed=[]}=pddProgress();
   return pddAvailable().filter(id=>missed.includes(id));
 }
+function pddDriveRetry(id){
+  const q=pddItems().find(item=>item.id===id);
+  return q?.scene&&pddProgress().driveOnly?.[id]===q.answer&&pddMissed().includes(id);
+}
+function pddTestDrive(id){
+  const q=pddCurrent();
+  if(q?.id!==id||!pddDriveRetry(id))return;
+  pddSelected={q,n:pddProgress().driveOnly[id],wasMissed:true,solo:true};
+  if(AN_DEBUG)console.info('[pdd] самостоятельный повтор',id);
+  pddStart('series');
+}
 function pddMistakes(hidden){
   const n=pddMissed().filter(id=>id!==hidden).length;
   return n?pddButton('mistakes','Повторить ошибки · '+n,true):'';
@@ -10160,33 +10250,52 @@ function pddFollowing(id){
   const ids=PDD_EXTRA.includes(id)?PDD_EXTRA:pddAvailable();
   return ids.slice(ids.indexOf(id)+1).find(next=>!passed.includes(next));
 }
+const PDD_GUESSES={first:'Никого',dps:'Только ДПС',both:'Обе машины'};
+let pddGuessWarned=false;
+function pddGuess(book=pddProgress()){
+  if(typeof book?.guess==='string'&&Object.hasOwn(PDD_GUESSES,book.guess))return book.guess;
+  if(book?.guess!=null&&!pddGuessWarned){
+    pddGuessWarned=true;
+    console.warn('[pdd] не удалось восстановить прогноз');
+  }
+}
+function pddGuesses(q){
+  return (q?q.guesses:Object.keys(PDD_GUESSES)).map((key,i)=>
+    '<button class="ghost" data-act="pdd:guess:'+key+'" aria-pressed="'+(key===pddGuess())+'">'+(q?esc(q.answers[i]):PDD_GUESSES[key])+'</button>').join('');
+}
+function pddSavedTarget({cursor,total}){
+  if(PDD_ALL.includes(cursor)||cursor==='end'&&total===PDD_IDS.length)return cursor;
+}
+function pddTarget(id){
+  if(PDD_ALL.includes(id))return id;
+  return entitled(PAYWALL.product)?pddSavedTarget(pddProgress())||pddFollowing()||'end':'b38q13';
+}
 function pddEnd(){
-  const {passed=[],cursor}=pddProgress(),owner=entitled(PAYWALL.product);
-  if(owner&&!pddPaid()&&cursor!=='end')return pddPanel('Премиум','Открываем билет',
+  const {passed=[]}=pddProgress(),owner=entitled(PAYWALL.product);
+  if(owner&&!pddPaid()&&pddTarget()!=='end')return pddPanel('Премиум','Открываем билет',
     '<div class="pdd-actions">'+pddButton('more','Повторить загрузку',true)+'</div>','series');
   const ids=pddAvailable(),remaining=ids.filter(id=>!passed.includes(id)).length;
   const sell=premiumOn() && (!acct || canBuyPremium());
   const stats=pddRoundStats(),miss=pddMissed().length;
   const retry=remaining?'resume':'repeat',label=remaining?owner?'Продолжить практику':'Попробовать бесплатно':'Пройти заново';
-  const review=miss&&stats.answers>0;
-  const price=PAY.price+' навсегда',demo=location.hostname==='127.0.0.1'&&!window.ysdk;
-  const offer=!owner&&sell?pddButton('more','Открыть за '+price,!!(review||remaining)):'';
+  const review=miss&&stats.answers>0,drive=review&&pddDriveRetry(pddMissed()[0]);
   const teaser=!owner&&!review&&!remaining;
-  const title=teaser?'Оба заезда пройдены':review?'Вопросы для повтора':owner?'Пройдено '+(ids.length-remaining)+' из 100':
+  const offer=!owner&&sell?pddButton('more',(teaser?'За руль · ':'Открыть за ')+PAY.price+' навсегда',!teaser):'';
+  const title=teaser?'Оба заезда пройдены':drive?'Повтори заезд':review?'Вопросы для повтора':owner?'Пройдено '+(ids.length-remaining)+' из 100':
     !stats.answers?'Попробуй первый заезд':stats.drives?'Остался один заезд':'Попробуй за рулём';
-  const note=review?'Ошибок в билетах · '+miss:!owner&&!stats.answers?'Выбери ответ и проедь перекрёсток из салона.':
+  const note=drive?'Ответ верный. Попробуй без подсказки.':review?'Осталось повторить · '+miss:!owner&&!stats.answers?'Выбери ответ и проедь перекрёсток из салона.':
     'Верно с первого раза · '+stats.correct+' из '+stats.answers+'<br>Успешных заездов · '+stats.drives+' из '+(owner?87:2);
-  const primary=review?pddButton('mistakes','Проехать без подсказок'):teaser?offer:'';
+  const primary=review?pddButton('mistakes',drive?'Проверить себя':'Повторить ошибки'):teaser?offer:'';
   const again=pddButton(retry,label,!!primary);
   const example=review?pddMissed()[0]:pddFollowing();
   const preview=teaser?'<canvas width="840" height="468" data-preview aria-label="На зелёный навстречу едет машина, справа подъезжает ДПС"></canvas>':owner?'':'<canvas width="1080" height="402" data-example="'+example+'" aria-label="Перекрёсток из билета"></canvas>';
-  const content=teaser?'<h2>Поворачиваешь налево. Кого пропустишь?</h2><p>Зелёный. Справа ДПС с сиреной.</p>':
+  const content=teaser?'<h2>38/13 · Налево на зелёный. Кого пропустишь?</h2><p>Встречная едет прямо. Справа ДПС с сиреной.</p><div class="choices">'+pddGuesses()+'</div>':
     '<p>'+note+'</p>';
-  const terms=!owner&&!sell&&demo?'<p>'+price+' · Оплата отключена</p>':'';
-  return '<section class="ticket series" id="pddEnd">'+menuHead(title).replace(' data-focus','')+
+  const compare=teaser&&PDD_TRIAL[0].id==='b11q15'?pddButton('compare','Сравнить',true):'';
+  return '<section class="ticket series" id="pddEnd">'+menuHead(title).replace(' data-focus','').replace('</h1>','</h1>'+compare)+
     preview+'<div>'+content+
-    (teaser?'<p>Ещё 98 вопросов · 85 заездов</p>':'')+
-    (primary+again+(!teaser?offer:'')).replace('<button ','<button data-focus ')+terms+'</div></section>';
+    (teaser&&sell?'<p>Ещё 98 вопросов · 85 заездов</p>':'')+
+    (primary+again+(!teaser?offer:'')).replace('<button ','<button data-focus ')+'</div></section>';
 }
 function pddFeedback(q,n){
   if(pddSelected.solo)return '<div class="explain"><div role="status">Твой выбор<br><strong>'+esc(q.answers[n])+'</strong></div>'
@@ -10202,28 +10311,30 @@ function pddFeedback(q,n){
 function pddSeries(tab){
   const q=pddCurrent();
   if(!q){pddViewed=null;return pddIndex(null,pddEnd());}
+  pddOfferSeen=false;
   if(tab==='series'&&pddViewed!==q.id)track('pdd_view',pddTags(pddViewed=q.id));
   const solution=tab==='solution' && pddSelected?.q===q;
+  const forecast=!solution&&pddPaid()&&q.id==='b38q13'&&q.guesses.includes(pddGuess());
   const extra=PDD_EXTRA.includes(q.id),ids=extra?PDD_EXTRA:pddAvailable();
   const title=esc(q.title)+' <small>'+(ids.indexOf(q.id)+1)+' из '+ids.length+'</small>';
-  const hint=!q.scene?'Теория и безопасность · Без заезда':solution?
-    q.partial?'Часть ситуации. '+esc(q.partial):pddSelected.solo?'Без подсказок':['b11q15','b12q15','b38q13'].includes(q.id)?'Руль поворачивается сам':q.scene.kind==='route'?'Выбери манёвр и управляй педалями':MOB?'Управляй газом и тормозом на экране':'Газ ↑ или W · тормоз ↓ или S':q.id==='b12q15'?'Что изменилось на перекрёстке?':'Выбери ответ, затем садись за руль';
+  const hint=forecast?'Можешь изменить прогноз':!q.scene?'Теория и безопасность · Без заезда':solution?
+    q.partial?'Часть ситуации. '+esc(q.partial):pddSelected.solo?'Без подсказок':['b11q15','b12q15','b38q13'].includes(q.id)?'Руль поворачивается сам':q.scene.mode==='act'?'Выбери манёвр и управляй педалями':MOB?'Управляй газом и тормозом на экране':'Газ ↑ или W · тормоз ↓ или S':q.id==='b12q15'?'Что изменилось на перекрёстке?':'Выбери ответ, затем садись за руль';
   const picture=q.scene?'<canvas width="1080" height="402" role="img" aria-label="'+esc(q.question)+'"></canvas>':
     '<div class="pdd-theory"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" aria-hidden="true"><path d="M32 5 54 13V31Q54 47 32 59Q10 47 10 31V13Z"/><path d="m20 31 8 8 16-17"/></svg><strong>'+esc(PDD_ROWS.find(r=>r[0]===q.id)[1])+'</strong></div>';
   const content=solution?pddFeedback(q,pddSelected.n)
     :'<div class="choices"><h2>'+esc(q.question)+'</h2>'
-    +q.answers.map((s,n)=>'<button '+(n?'':'data-focus ')+'data-act="pdd:select:'+n+'"><b>'+(n+1)+'</b>'+esc(s)+'</button>').join('')+'</div>';
+    +(forecast?pddGuesses(q):q.answers.map((s,n)=>'<button '+(n?'':'data-focus ')+'data-act="pdd:select:'+n+'"><b>'+(n+1)+'</b>'+esc(s)+'</button>').join(''))+'</div>';
   return pddIndex(q,'<section class="ticket series">'+menuHead(title).replace(' data-focus','')
     +'<div class="paper"><div>'+picture
     +'<div class="pdd-step">'+hint+'</div></div>'+content+'</div>'
-    +'<div class="pdd-tools">'+(solution&&q.scene?pddSelected.solo?'<button class="ghost" data-act="pdd:reveal">Разбор</button>':'<button class="linkbtn" data-act="pdd:question">К вопросу</button>':'')
+    +'<div class="pdd-tools">'+(forecast?'<button data-act="pdd:confirm" data-focus>За руль</button>':!solution&&pddDriveRetry(q.id)?pddButton('test','Проверить себя'):solution&&q.scene?pddSelected.solo?'<button class="ghost" data-act="pdd:reveal">Разбор</button>':'<button class="linkbtn" data-act="pdd:question">К вопросу</button>':'')
     +'<button class="ghost" data-act="pdd:skip">'+(!solution?'Пропустить':pddFollowing(q.id)?'Следующий вопрос':'К итогам')+' →</button></div></section>',solution&&pddSelected.solo);
 }
 let pddSelected=null;
 function pddSuccess(r){return ['safe','zone','rail'].includes(r);}
 function pddMark(id,ok){
   const book=pddProgress(),missed=book.missed??=[];
-  if(ok)book.missed=missed.filter(k=>k!==id);
+  if(ok){book.missed=missed.filter(k=>k!==id);delete book.driveOnly?.[id];}
   else if(!missed.includes(id))missed.push(id);
 }
 function pddPass(id){
@@ -10240,7 +10351,9 @@ function pddSeriesReview(){
   const d=q.scene.kind==='rail'?'До '+(q.scene.min===5?'шлагбаума':'рельса')+' '+pddMetres(engine.left())+'. ':'';
   const right=pddSelected?.n===q.answer;
   const success={b11q15:'Ты проехал первым',b12q15:'Ты пропустил машину справа',b38q13:'Ты пропустил обе машины'};
-  const caption=pdd.zoneDetail?pdd.reasonText:ok?(!right?'Заезд пройден. В ответе ошибка':success[q.id]||'Заезд пройден'):
+  const helped=ok&&!pdd.solo&&right&&pddDriveRetry(q.id);
+  const caption=pdd.zoneDetail?pdd.reasonText:ok?(success[q.id]||engine.caption?.()||'Заезд пройден')+
+    (!right?' · В ответе ошибка':helped?' · Получилось с подсказкой':''):
     pdd.hazard||fail[r]||pdd.reasonText||'Ошибка манёвра';
   const details=pdd.details?'<article>'+(right?'':pddVerdict(false,esc(q.answers[pddSelected.n]))+'<br>')+
     pddVerdict(true,esc(q.answers[q.answer]))+'<p>'+esc(d+(pdd.zoneDetail||pdd.reasonText||!ok&&q.scene.fail||''))+'</p>'+
@@ -10269,48 +10382,74 @@ function pddNavNote(id,text){
   button.insertAdjacentHTML('afterend','<div class="pdd-note" role="status">'+esc(text)+'</div>');
   button.nextElementSibling.scrollIntoView({block:'nearest'});
 }
-function pddMore(id){
+function pddMore(id,source='catalog'){
   if(payScreen || menu.scr!=='pdd' || !['series','solution'].includes(menu.tab))return;
   if(id && !PDD_ALL.includes(id))return;
   if(id && pddItems().some(q=>q.id===id))return pddGo(id);
-  if(id&&!entitled(PAYWALL.product))track('pdd_locked',pddTags(id));
-  const intent=payIntent(levelAt(31),'pdd','practice',null,{topic:'series',qid:id});
+  const tags=pddOfferTags(source);
+  const intent=payIntent(levelAt(31),'pdd','practice',null,{topic:'series',qid:id,...tags,guess:pddGuess()});
   if(!entitled(PAYWALL.product)){
+    if(id)track('pdd_locked',{...pddTags(id),...tags});
     if(premiumOn() && (!acct || canBuyPremium()))paywallShow(intent.li,'pdd','practice',null,false,intent);
     else pddNavNote(id,'Доступно с Премиумом на сайте. Здесь оплата выключена.');
     return;
   }
   if(PREMIUM_META[intent.li] && paySite() && !pddPack){
+    const retry=ovCard.querySelector('[data-act="pdd:more"]');
+    if(retry)retry.disabled=true;
     if(id)pddNavNote(id,'Загружаем заезд…');
     const request=++premiumOpenSeq;
     openPremiumLevel(intent.li,'pdd','practice',request,intent).then(()=>{
-      if(request===premiumOpenSeq && !pddPaid() && id)pddNavNote(id,'Не удалось загрузить. Нажми ещё раз.');
+      if(retry)retry.disabled=false;
+      if(request!==premiumOpenSeq||pddPaid())return;
+      if(id)pddNavNote(id,'Не удалось загрузить. Нажми ещё раз.');
     });
   }
 }
 function pddSeriesAction(a){
   const book=pddProgress(),q=pddCurrent();
+  if(a.startsWith('guess:')){
+    const guess=pddGuess({guess:a.slice(6)});
+    if(!guess||guess===book.guess||!ovCard.querySelector('[data-act="pdd:guess:'+guess+'"]'))return;
+    book.guess=guess;
+    pddSave();
+    for(const b of ovCard.querySelectorAll('.choices [aria-pressed]'))b.setAttribute('aria-pressed',b.dataset.act==='pdd:'+a);
+    if(!q)pddGuessChanged();
+    if(AN_DEBUG)console.info('[pdd] прогноз изменён');
+    return;
+  }
   if(a==='topics'||a==='close'||a==='dismiss')return pddTopics(a==='topics');
   if(a.startsWith('jump:')){delete book.queue;pddSave();return pddMore(a.slice(5));}
   if(a==='mistakes'){
     const ids=pddMissed();
-    if(ids.length){book.queue=ids;return pddMore(ids[0]);}
+    if(ids.length){
+      book.queue=ids;
+      if(pddDriveRetry(ids[0])){
+        pddGo(ids[0]);
+        return pddTestDrive(ids[0]);
+      }
+      return pddMore(ids[0]);
+    }
     return;
   }
   if(a==='priority')return menuGo('pdd',null,'main');
-  if(a==='more'&&!q)return pddMore(entitled(PAYWALL.product)?(PDD_ALL.includes(book.cursor)?book.cursor:undefined):'b38q13');
+  if(a==='more'&&!q)return pddMore(pddTarget(),'results');
   if(a==='repeat'||a==='resume'){
     delete book.queue;
     if(a==='repeat'){
       const ids=pddAvailable();
       for(const key of ['passed','skipped','solo'])book[key]=(book[key]||[]).filter(id=>!ids.includes(id));
-      for(const id of ids)delete book.live?.[id];
+      delete book.guess;
+      for(const id of ids){delete book.live?.[id];delete book.driveOnly?.[id];}
     }
     return pddMore(pddFollowing());
   }
-  if(a.startsWith('select:')){
-    const n=+a.slice(7);
+  if(a==='confirm'||a.startsWith('select:')){
+    const confirm=a==='confirm';
+    if(confirm&&(!pddPaid()||q?.id!=='b38q13'||!pddGuess()))return;
+    const n=confirm?q.guesses.indexOf(book.guess):+a.slice(7);
     if(menu.tab!=='series'||!q?.answers[n])return;
+    if(q.id==='b38q13')delete book.guess;
     delete book.finished;
     book.cursor=q.id;
     const answers=book.answers??={},first=answers[q.id]==null;
@@ -10318,6 +10457,7 @@ function pddSeriesAction(a){
     (book.live??={})[q.id]??=+(n===q.answer);
     book.skipped=(book.skipped||[]).filter(id=>id!==q.id);
     pddSelected={q,n,wasMissed:book.missed?.includes(q.id),solo:!!q.scene&&(!!book.queue||!first||q!==PDD_TRIAL[0]&&!!q.scene.choices)};
+    if(n!==q.answer)delete book.driveOnly?.[q.id];
     if(!q.scene||n!==q.answer)pddMark(q.id,n===q.answer);
     if(q.scene)pddSave();
     if(!q.scene){
@@ -10327,6 +10467,7 @@ function pddSeriesAction(a){
       else pddSave();
     }
     track('pdd_choice',{...pddTags(q.id),correct:n===q.answer,first});
+    if(confirm)return pddStart('series');
     return menuGo('pdd','solution','main');
   }
   if(a==='reveal'&&menu.tab==='solution'&&q&&pddSelected?.q===q){
@@ -10362,7 +10503,14 @@ function pddSeriesAction(a){
   pddSelected=null;
   menuGo('pdd','series','main');
 }
+function pddCompare(){
+  const pair=PDD_TRIAL.map((q,i)=>'<canvas width="760" height="384" data-example="'+q.id+'" aria-label="Билет '+(11+i)+'"></canvas>').join('');
+  return '<section id="pddCompare" class="ticket">'+menuHead('Что изменилось?').replace('data-act="back"','data-act="pdd:return"')+pair+
+    '<p role="status">Сравни перекрёстки в билетах 11 и 12.</p><footer>'+
+    pddButton('light','Светофор',true)+pddButton('sign','Знаки',true)+pddButton('return','К итогам')+'</footer></section>';
+}
 function pddHTML(tab){
+  if(tab==='compare')return pddCompare();
   if(tab==='series'||tab==='solution')return pddSeries(tab);
   if(tab==='review' && pdd?.result) return pddReview();
   const next=pddNext();
@@ -10397,7 +10545,7 @@ function pddCamera(){
 function pddPhoto(photo){
   const saved={ctx,W,H,pxScale,qLevel,cam:{...cam},vp:{...VP}};
   try{
-    pddSetup(photo.hasAttribute('data-preview')?'teaser':photo.closest('.series')?'series':menu.tab==='q'?'q':'a',photo.dataset.example);
+    pddSetup(photo.hasAttribute('data-preview')?'teaser':photo.closest('.series,#pddCompare')?'series':menu.tab==='q'?'q':'a',photo.dataset.example);
     ctx=photo.getContext('2d'); pxScale=1; qLevel=1;
     /* При VP.w !== W движок выбирает упрощённые материалы для зеркал. */
     W=photo.width; H=photo.height;
@@ -10406,7 +10554,8 @@ function pddPhoto(photo){
       photo.classList.add('diagram');
       return;
     }
-    pddCamera();
+    if(photo.closest('#pddCompare'))pdd.engine.camera(true);
+    else pddCamera();
     drawSceneInto({noSelf:true,maxD:100});
     pdd.engine?.draw?.();
   }catch(e){
@@ -10439,30 +10588,45 @@ function pddSetup(stage,example){
   prepareScene({name:pdd.lesson?.title||'Кто проедет первым?'},pdd.engine?pdd.engine.world():pddWorld(stage),false);
   restart();
   car.sel='D'; car.gear=1;
-  Object.assign(opt,{camMode:CAM_FP,fpFov:62,fpPitch:rad(1),mirrors:['lane','pass','reverse','yard'].includes(pdd.lesson?.scene.turn)||['tow','trailer'].includes(pdd.lesson?.scene.vehicle),refs:0,guides:false,marks:false,trails:false});
+  Object.assign(opt,{camMode:CAM_FP,fpFov:62,fpPitch:rad(1),fpYaw:0,...pdd.engine?.view,mirrors:['lane','pass','reverse','yard'].includes(pdd.lesson?.scene.turn)||['tow','trailer'].includes(pdd.lesson?.scene.vehicle),refs:0,guides:false,marks:false,trails:false});
 }
 document.getElementById('pddDrive').onclick=()=>pddAction('solo');
-function pddControls(scene){
+function pddControls(scene,edit=false){
   const box=$('pddChoices');
   box.replaceChildren();
-  box.classList.toggle('selecting',!!scene?.choices);
+  box.classList.remove('selecting');
   if(!scene?.choices)return;
   function option(label,action){
     const button=document.createElement('button');
     button.textContent=label;
     button.onclick=()=>{if(pdd&&!paused&&!pdd.result)action();};
     box.append(button);
+    return button;
   }
-  scene.choices.forEach((s,n)=>option(s,()=>{
-    if(pdd.choice!=null)return;
+  function toggle(){
+    if(scene.toggle)option(scene.toggle,()=>{if(pdd.engine.toggle())box.replaceChildren();});
+  }
+  if(!pdd.engine.choose)return toggle();
+  function select(n){
     releaseControls();
     pdd.choice=n;
     box.replaceChildren();
     box.classList.remove('selecting');
     pdd.engine.choose(n);
-    if(scene.toggle)option(scene.toggle,()=>{if(pdd.engine.toggle())box.replaceChildren();});
+    if(pdd.result)return;
+    if(scene.mode==='map')option('Изменить манёвр',()=>{
+      if(pdd.started)return;
+      pdd.choice=null;
+      pddControls(scene,true);
+      pddGuide();
+    }).dataset.change='';
+    toggle();
     pddGuide();
-  }));
+  }
+  const picked=edit?null:pdd.engine.pick?.(pddSelected?.n);
+  if(picked!=null)return select(picked);
+  box.classList.add('selecting');
+  scene.choices.forEach((s,n)=>option(s,()=>select(n)));
 }
 function pddStart(stage,preview=null){
   if(stage==='series' && !pddCurrent()?.scene)return menuGo('pdd','series','main');
@@ -10525,10 +10689,11 @@ function pddFinish(result){
       pddPass(id);
     }else{
       pddMark(id,false);
+      if(pddSelected.n===pdd.lesson.answer)(book.driveOnly??={})[id]=pddSelected.n;
       pddSave();
     }
   }
-  track('pdd_attempt',{via:'pdd',stage:pdd.stage,...(id&&pddTags(id)),solo:id&&!!pdd.solo,outcome:result,waited:pdd.waited,repeat});
+  track('pdd_attempt',{via:'pdd',stage:pdd.stage,...(id&&pddTags(id)),solo:id&&!!pdd.solo,corrected:id&&!!(pddSuccess(result)&&pdd.solo&&pddSelected.n===pdd.lesson.answer&&pddSelected.wasMissed),outcome:result,waited:pdd.waited,repeat});
   if(AN_DEBUG) console.info('[pdd] разбор',pdd.stage,result);
   if(!pdd.lesson && !(pdd.stage==='b' && pdd.waited && result==='safe')) pddRecord(pdd.stage,result);
   menuGo('pdd','review','main');
@@ -10579,7 +10744,7 @@ function pddGuide(){
     if(pdd.solo)return pddHint(MOB?'Тормоз слева · газ справа':'Тормоз ↓ / S · газ ↑ / W');
     return pdd.engine.guide();
   }
-  if(scene?.choices&&pdd.choice==null)return pddHint(pdd.solo?'Выбери действие за рулём':scene.task);
+  if(scene?.choices&&pdd.engine.choose&&pdd.choice==null)return pddHint(pdd.solo?'Выбери действие за рулём':scene.task);
   if(pdd.solo&&!(pdd.engine.choose&&!scene.choices)){
     const info=pdd.engine.info?.()||(scene.kind==='route'?'':pddMetres(pdd.engine.left()-(scene.kind==='nearZebra'?1.8:0)));
     return pddHint(info||(MOB?'Тормоз слева · газ справа':'Тормоз ↓ / S · газ ↑ / W'));
@@ -10616,6 +10781,7 @@ function pddTick(dt){
   }else if(!pdd.started){
     if(input.fwd||input.back){
       pdd.started=true;
+      $('pddChoices').querySelector('[data-change]')?.remove();
       track('pdd_drive_start',{via:'pdd',stage:pdd.stage,...(pdd.lesson&&pddTags(pdd.lesson.id)),pedal:input.back?'brake':'gas'});
     }else if(!pdd.engine?.pilot)return;
   }
@@ -10634,12 +10800,21 @@ function pddZoom(rect){
   }
 }
 function pddAction(a){
+  if(menu.scr==='pdd'&&!payScreen){
+    if(a==='compare'&&$('pddEnd')?.querySelector('[data-act="pdd:compare"]'))return menuGo('pdd','compare','main');
+    if(menu.tab==='compare'){
+      if(a==='return')return menuGo('pdd','series','main');
+      if(a==='sign'||a==='light')$('pddCompare').querySelector('p').textContent=(a==='sign'?'Верно. ':'Светофор тот же. ')+'По табличке главная уходит вправо. Пропусти машину справа.';
+      return;
+    }
+  }
+  if(a==='test'&&menu.scr==='pdd'&&!payScreen&&menu.tab==='series')return pddTestDrive(pddCurrent()?.id);
   if(a==='details'&&pdd?.lesson&&pdd.result&&menu.tab==='review'){
     pdd.details=!pdd.details;
     return menuGo('pdd','review','main');
   }
   if(a==='exit' && pdd?.lesson)return menuGo('pdd','series','main');
-  if(menu.scr==='pdd' && !payScreen && (a.startsWith('select:') || a.startsWith('jump:') || ['skip','topics','close','dismiss','mistakes','resume','priority','more','repeat','reveal','wheel','advance','question'].includes(a)))
+  if(menu.scr==='pdd' && !payScreen && (a.startsWith('select:') || a.startsWith('guess:') || a.startsWith('jump:') || ['skip','topics','close','dismiss','mistakes','resume','priority','more','repeat','reveal','wheel','advance','question','confirm'].includes(a)))
     return pddSeriesAction(a);
   if(AN_DEBUG && !a.startsWith('answer:')) console.info('[pdd] шаг',a);
   if(a==='practice' && pddPracticeLink()){
@@ -11213,7 +11388,7 @@ function stepCar(dt){
     car.vel += dir*(v>CAR.maxF ? CAR.accel*CAR.maxF/v : CAR.accel)*dt;
     if(Math.abs(car.vel)>mx) car.vel=dir*mx;
   } else if(dir!==0){
-    const cr=pdd?.engine?.pilot?0:CAR.creep*dir;                      /* АКПП ползёт без газа */
+    const cr=pdd?.engine?0:CAR.creep*dir;   /* В билетах накат АКПП позволял доехать после касания тормоза. */
     if(dir>0 ? car.vel<cr : car.vel>cr){
       car.vel += dir*CAR.creepAccel*dt;
       car.vel = dir>0 ? Math.min(car.vel,cr) : Math.max(car.vel,cr);
@@ -15497,12 +15672,19 @@ function render(dt){
     ctx.fillRect(0,0,W,H);
   }
   pdd?.engine?.draw?.();
-  if(pdd?.engine?.pilot&&!paused&&!pdd.stillFrame&&(pdd.lesson.id==='b11q15'?pdd.engine.left()<3:game.t>=5.5)){
-    const shot=document.createElement('canvas');
-    shot.width=Math.min(1600,canvas.width);
-    shot.height=shot.width*canvas.height/canvas.width;
-    shot.getContext('2d').drawImage(canvas,0,0,shot.width,shot.height);
-    pdd.stillFrame=shot;
+  if(pdd?.engine?.capture&&!paused&&!pdd.stillFrame&&!pdd.noFrame){
+    try{
+      if(pdd.engine.capture()){
+        const shot=document.createElement('canvas');
+        shot.width=Math.min(1600,canvas.width);
+        shot.height=shot.width*canvas.height/canvas.width;
+        shot.getContext('2d').drawImage(canvas,0,0,shot.width,shot.height);
+        pdd.stillFrame=shot;
+      }
+    }catch(e){
+      pdd.noFrame=true;
+      console.warn('[pdd] недоступен стоп-кадр',e.name);
+    }
   }
   if(hudMode>=2) return;
   const small = document.body.classList.contains('compact');
@@ -16753,7 +16935,7 @@ async function authStart(provider){
     savePromo(ret.promo);
   }
   acctNote='';
-  track('auth_start', {provider:provider, mode:mode});
+  track('auth_start', {...pddPayTags(ret.payScreen),provider,mode});
   console.info('[auth] вход: '+provider+', режим '+mode);
   /* окно открывается синхронно в обработчике нажатия: после await блокировщик всплывающих окон
      его уже не пропустит, адрес вписывается, когда сервер его выдаст */
@@ -16813,7 +16995,7 @@ document.addEventListener('visibilitychange', ()=>{
   if(document.visibilityState==='visible' && authWait) authPollTick();
   if(document.visibilityState==='hidden' && syncDirty) syncNow('hide', true);
 });
-function authClaimed(provider, r){
+function authClaimed(provider, r, intent=payScreen?.intent){
   const j=r.json||{};
   if(r.status===200 && j.status==='ok' && j.account && j.account.id){
     if(!acct && !authRead()){
@@ -16829,7 +17011,7 @@ function authClaimed(provider, r){
     /* вход — согласие с текущей редакцией (ссылка под кнопками входа): строка об обновлении ему не нужна */
     policySeen();
     console.info('[auth] вход выполнен: '+acct.provider+(j.is_new?', новый аккаунт':''));
-    track('auth_ok', {provider:acct.provider||provider, is_new:!!j.is_new});
+    track('auth_ok', {...pddPayTags(intent),provider:acct.provider||provider, is_new:!!j.is_new});
     anIdentify(acct.id);
     acctNote='';
     toast('Вход выполнен: '+acct.name, 3);
@@ -16922,7 +17104,7 @@ async function authBoot(initialView,payment){
   if(!nonce){ authFail('?','expired'); return; }
   let r;
   try{ r=await apiRaw('/auth/claim','POST',{sid:m[1], nonce:nonce}); }catch(e){ r={status:0, json:{}}; }
-  const ok=authClaimed(r.json.provider||'?', r);
+  const ok=authClaimed(r.json.provider||'?', r,ret?.payScreen);
   if(!ok || premiumOpenSeq!==initialView) return;
   const intent=ret?.payScreen || (Number.isInteger(ret?.pay) && ret.pay>=0 ? {li:ret.pay} : null);
   if(intent || ret?.prem) return authResumePremium(ret,intent);
@@ -17125,7 +17307,7 @@ async function openPremiumLevel(i,via,mode,request,topic){
     return;
   }
   if(levelLocked(i)){ denied(); return; }
-  if(pddIntent(topic)&&topic.topic==='series')return pddGo(topic.qid||pddPack?.items.find(q=>!pddProgress().passed?.includes(q.id))?.id||'end');
+  if(pddIntent(topic)&&topic.topic==='series')return pddGo(pddTarget(topic.qid));
   startLevel(i,via,mode,topic);
 }
 /* кто прошёл уровень после 10-го до замка, сохраняет доступ (совет ECC). Решение принимается один раз на устройство —
@@ -17213,6 +17395,17 @@ function recordPrompt(){
     firstMenuDue=false;
     track('premium_menu_open',{prompt:'menu_first'});
   }
+  const end=!pddOfferSeen&&$('pddEnd');
+  if(end&&!end.closest('[inert]')&&!entitled(PAYWALL.product)){
+    const scene=end.querySelector('canvas[data-preview]'),rect=(scene||end).getBoundingClientRect();
+    if(rect.height&&rect.bottom>0&&rect.top<innerHeight&&rect.right>0&&rect.left<innerWidth){
+      pddOfferSeen=true;
+      promptObserver?.disconnect();
+      const tags=pddOfferTags('results');
+      track('pdd_results',{...pddTags(),...tags});
+      if(scene)track('pdd_offer_view',{...pddTags('b38q13'),...tags});
+    }
+  }
   const target=ovCard.querySelector('[data-prompt]');
   if(!activePrompt || activePrompt.viewed || !target) return;
   const r=target.getBoundingClientRect();
@@ -17225,12 +17418,12 @@ function recordPrompt(){
 }
 function promptRender(){
   promptObserver?.disconnect();
-  const target=ovCard.querySelector('[data-prompt]');
-  if(target || firstMenuDue) requestAnimationFrame(recordPrompt);
-  if(!target){ activePrompt=null; return; }
-  if(activePrompt && !activePrompt.viewed && window.IntersectionObserver){
+  const target=ovCard.querySelector('[data-prompt]'),end=!pddOfferSeen&&$('pddEnd');
+  if(target || firstMenuDue || end) requestAnimationFrame(recordPrompt);
+  if(!target)activePrompt=null;
+  if((end||activePrompt&&!activePrompt.viewed)&&window.IntersectionObserver){
     promptObserver=new IntersectionObserver(recordPrompt);
-    promptObserver.observe(target);
+    promptObserver.observe(target||end.querySelector('canvas[data-preview]')||end);
   }
 }
 document.addEventListener('visibilitychange',recordPrompt);
@@ -17262,17 +17455,24 @@ function payIntent(i,via,mode,prompt,source){
   const intent={li,via,mode:mode==='practice'?'practice':'learn',prompt};
   if(via==='pdd'){
     intent.topic=source?source.topic:'result';
-    if(intent.topic==='series' && PDD_ALL.includes(source?.qid))intent.qid=source.qid;
+    if(intent.topic==='series' && PDD_ALL.includes(source?.qid)){
+      intent.qid=source.qid;
+      Object.assign(intent,pddOrigin(source));
+      if(intent.source==='results'&&intent.qid==='b38q13'&&intent.summary==='clean')intent.guess=pddGuess(source);
+    }
     if(!pddIntent(intent)) return {li:-1,via:'other',mode:'learn'};
     if(!acct) intent.guest=true;
   }
   return intent;
 }
 function payProps(intent=payScreen?.intent){
-  const p=intent?.topic==='series'?pddTags(intent.qid):intent?.li>=0 ? anLevel(intent.li) : {};
+  const p=intent?.topic==='series'?{...pddTags(intent.qid),...pddOrigin(intent)}:intent?.li>=0 ? anLevel(intent.li) : {};
   p.via=intent?.via||'settings';
-  if(intent?.prompt) p.prompt=intent.prompt;
+  if(intent?.prompt&&intent.topic!=='series') p.prompt=intent.prompt;
   return p;
+}
+function pddPayTags(intent){
+  if(pddIntent(intent)&&intent.topic==='series'&&PDD_ALL.includes(intent.qid))return payProps(intent);
 }
 function payButtons(){
   if(!acct || (premiumHas() && !payScreen?.pending)) return '';
@@ -17332,7 +17532,7 @@ function payClose(reason){
   const {back,intent}=payScreen, resumeFive=intent.prompt==='result_five';
   payLeave(reason);
   if(pddIntent(intent)){
-    track('pdd_return',{via:'pdd',entry:intent.topic,reason});
+    track('pdd_return',{via:'pdd',...pddPayTags(intent),entry:intent.topic,reason});
     pddReturn(intent);
     return;
   }
@@ -17361,8 +17561,13 @@ function payUnlocked(intent,via){
   acctNote='';
   if(payScreen) payLeave();
   if(pddIntent(intent)&&intent.topic==='series'){
-    pddReturn(intent);
-    pddMore(intent.qid);
+    pddLaunch=pddOrigin(intent).launch;
+    const book=pddProgress();
+    const saved=intent.source==='results'&&['login','restore'].includes(via)&&pddSavedTarget(book);
+    const id=saved||pddTarget(intent.qid);
+    if(!saved)book.guess=pddGuess(intent);
+    pddGo(id);
+    if(id!=='end'&&!pddCurrent())pddMore(id);
     return;
   }
   if(intent?.li>=0){
@@ -17900,15 +18105,7 @@ function doAct(a){
   if(a==='learn'){ openLevel(game.li,'learn','learn'); return; }
   if(a==='pick'){ showLevelPick(); return; }
   if(a==='back'){ menuBack(); return; }
-  if(a==='menu:pdd'){
-    pddOpen();
-    menuGo('pdd','series','main');
-    if(!pddCurrent() && (pddProgress().cursor!=='end'||pddProgress().total!==100) && entitled(PAYWALL.product)){
-      const id=pddProgress().cursor;
-      pddMore(PDD_ALL.includes(id)?id:undefined);
-    }
-    return;
-  }
+  if(a==='menu:pdd')return pddEnter('menu');
   if(a.indexOf('menu:')===0){ menuGo(a.slice(5)); return; }
   if(a.indexOf('tab:')===0){ if(menu.scr) menuGo(menu.scr, a.slice(4), menu.from); return; }
   if(a.indexOf('set:')===0){ const p=a.split(':'); setApply(p[1], p[2]);
@@ -18406,8 +18603,7 @@ function menuGo(scr, tab, from){
   showOv(html, scr==='main' ? 'main' : scr==='pause' ? 'pause' : 'panel');
   menu.scr=scr; menu.tab=tab; menu.from=from; menuSync();
   if(scr==='pdd')pddRestoreShelf(ovCard.querySelector('.pdd-nav'));
-  const ticket=ovCard.querySelector('.ticket canvas');
-  if(ticket) pddPhoto(ticket);
+  for(const ticket of ovCard.querySelectorAll('.ticket canvas'))pddPhoto(ticket);
   if(scr==='pdd')pddFit();
   if(pdd?.stillFrame&&pddSuccess(pdd.result))$('pddFrame')?.prepend(pdd.stillFrame);
   const nb=ovCard.querySelector('.mbody'); if(nb && top) nb.scrollTop=top;
@@ -20140,7 +20336,7 @@ function rotateSync(){
   const visible=MOB && innerHeight>innerWidth;
   if(visible===rotateState.visible) return;
   rotateState.visible=visible;
-  if(!visible && (activePrompt || firstMenuDue)) requestAnimationFrame(recordPrompt);
+  if(!visible && (activePrompt || firstMenuDue || $('pddEnd'))) requestAnimationFrame(recordPrompt);
   if(!allowed) return;
   if(visible){
     rotateState.since=performance.now();
@@ -20678,12 +20874,21 @@ track('app_open', Object.assign({ platform:anPlatform(), framed:anFramed(), mob:
   account: AUTH_ON ? (acct?1:0) : null, provider: acct ? acct.provider : null }, anSource()));
 rotateState.ready=true; rotateSync();
 if(acct) anIdentify(acct.id);
-const bootView=premiumOpenSeq, paymentReturn=takePaymentReturn();
+function takePddLink(){
+  if(location.pathname!=='/play/')return;
+  const url=new URL(location.href),modes=url.searchParams.getAll('mode');
+  if(modes.length!==1||modes[0]!=='pdd')return;
+  url.searchParams.delete('mode');
+  try{history.replaceState(history.state,'',url);}catch(e){}
+  return !location.hash.startsWith('#auth=')&&!promoFromLink;
+}
+const bootView=premiumOpenSeq, paymentReturn=takePaymentReturn(),pddLink=takePddLink();
 authBoot(bootView,paymentReturn).then(()=>{
   if(premiumOpenSeq!==bootView) return;
   if(paymentReturn) return payBoot(bootView,paymentReturn);
   /* ссылка из поста с ?promo=КОД: сразу вкладка «Премиум» с подставленным кодом */
   if(promoFromLink && promoCode && premiumOn() && !promoBusy) menuGo('settings','premium','main');
+  else if(pddLink&&menu.scr==='main'&&!payScreen&&!promoBusy)pddEnter('landing');
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='promoInput' && promoCode && e.target.value.trim()!==promoCode) savePromo('');

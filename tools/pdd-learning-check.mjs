@@ -36,6 +36,8 @@ try{
     assert.equal(events.pay.id,'b38q13');
     assert.equal(events.pay.mode,'drive');
     assert.equal(events.pay.trial,events.pdd_open[0].trial);
+    assert.equal(events.pdd_open[0].launch,'menu');
+    assert.equal(events.pay.source,'unknown');
     await page.reload();
   }
   console.log('✓ Возврат в серию, первый выбор и продолжение в оплате (@an-pdd-series-return)');
@@ -104,8 +106,7 @@ try{
       if(ovCard.querySelector('.pdd-right,.pdd-wrong')||!ovCard.querySelector('[data-act="pdd:reveal"]'))throw Error('Ранний разбор '+id);
       doAct('pdd:wheel');
       if(!pdd.solo||/за ним|уступи|сначала пропусти/i.test(pdd.cue))throw Error('Выдан ответ '+id);
-      if(id==='b37q8')$('pddChoices').children[q.scene.solution].click();
-      else if($('pddChoices').childElementCount)throw Error('Повторный вопрос '+id);
+      if($('pddChoices').childElementCount)throw Error('Повторный вопрос '+id);
       if(document.querySelector('.drive-cue'))throw Error('Подсвечена педаль');
       pddFinish('safe');
       doAct('pdd:details');
@@ -145,11 +146,13 @@ try{
     await page.evaluate(()=>{
       if(paused||pdd?.lesson?.id!=='b12q15')throw Error('Повтор не начался');
       pddFinish('safe');
+      if(!$('pddFrame').textContent.includes('Получилось с подсказкой'))throw Error('12/15 пропущена подсказка');
       if(!pddProgress().passed.includes('b12q15')||pddProgress().solo?.includes('b12q15')||!pddMissed().includes('b12q15'))
         throw Error('Повтор после разбора засчитан как самостоятельный');
     });
   }
   console.log('✓ Клавиша R и кнопка сохраняют ошибку после разбора (@app-pdd-retry-key)');
+  console.log('✓ Подсказка отражена в результате (@app-pdd-frame-assisted)');
   const control=await listen(0,false,false,true);
   try{
     await page.goto('http://127.0.0.1:'+control.address().port+'/?trial=priority');

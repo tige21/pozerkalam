@@ -204,5 +204,18 @@ function pddBuild(scene,originalWorld=pddWorld,originalMove=pddJunctionMove){
       else if(distance<=zoneLength)finishZone('zone',distance);
     }
   }
-  return {world,guide,move,left,info};
+  function caption(){
+    if(zebra)return 'До края перехода осталось '+pddMetres(left()-1.8);
+    if(rail())return 'До '+(scene.min===5?'шлагбаума':'рельса')+' осталось '+pddMetres(left());
+    if(drop)return pdd.reasonText;
+    if(yard)return 'Перед выездом со двора ты пропустил всех троих';
+    if(scene.kind==='curb')return 'Ты остановился у жёлтой линии между конусами';
+    if(scene.kind==='ped')return 'Ты дождался, пока пешеход освободит полосу';
+    if(control())return scene.kind==='stop'?'Полная остановка перед линией STOP':'Ты пересёк линию на зелёный';
+    return 'Ты проехал перекрёсток без помех машине справа';
+  }
+  function capture(){
+    return left()<=(yard?10:drop||zebra||rail()?17:9);
+  }
+  return {world,guide,move,left,info,caption,capture};
 }

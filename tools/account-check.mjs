@@ -974,6 +974,95 @@ let offerViewA = [], offerClickA = [];
       }
     }finally{release?.();await ctx.close();}
   }
+  for(const flow of ['guest-cancel','login-buy','owner-cursor','expired','switched','restore','invalid','catalog']){
+    const guest=['guest-cancel','login-buy','owner-cursor'].includes(flow);
+    const st={paymentAccess:'public',protectedScript:protectedBuild.script};
+    const user='pz_pdd_1_user_acc123456789';
+    const done={version:1,first:{},last:{},passed:['b11q15','b12q15'],answers:{b11q15:1,b12q15:1},cursor:'end',total:2};
+    const storage={...(guest?{}:LOGGED),[guest?'pz_pdd_1_guest':user]:JSON.stringify(done)};
+    if(flow==='guest-cancel')storage[user]=JSON.stringify({...done,cursor:'b12q15',passed:['b11q15']});
+    if(flow==='owner-cursor')storage[user]=JSON.stringify({...done,cursor:'b32q20',total:100});
+    const {ctx,page,apiCalls,errors}=await openGame({auth,protectedBuild,api:mockApi(st),storage});
+    try{
+      const loads=()=>apiCalls.filter(c=>c.path==='/premium/levels/test').length;
+      const tap=a=>page.locator('#overlay [data-act="'+a+'"]').click({timeout:4000});
+      const wait=fn=>page.waitForFunction(fn,null,{timeout:5500});
+      const login=async()=>{
+        await tap('auth:vk');await page.waitForURL(/id\.vk\.ru/);
+        await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+        await wait(()=>!!acct && !authWait && !syncBusy);
+      };
+      if(!guest)await wait(()=>!!acct && !syncBusy && !!acctAccess);
+      await tap('menu:pdd');
+      await tap('pdd:guess:first');
+      const warnings=[];
+      if(flow==='invalid')page.on('console',message=>{
+        if(message.type()==='warning'&&message.text().startsWith('[pdd]'))warnings.push(message.text());
+      });
+      if(flow==='catalog'){
+        await page.locator('.pdd-nav details:has([data-act="pdd:jump:b32q20"]) summary').click();
+        await tap('pdd:jump:b32q20');
+      }else await tap('pdd:more');
+      if(guest){
+        if(flow==='owner-cursor')st.ent=[{product:'premium'}];
+        await login();
+        if(flow==='guest-cancel'){
+          await tap('pay-close');
+          check('отмена после входа сохраняет прогноз (@acct-pdd-forecast)',!loads()&&!st.creates&&await page.evaluate(()=>
+            !payScreen&&!pddPaid()&&!pddCurrent()&&pddProgress().guess==='first'&&!!ovCard.querySelector('[aria-pressed=true]')));
+          continue;
+        }
+      }
+      if(flow==='restore'){
+        st.ent=[{product:'premium'}];
+        await tap('pay-restore');
+      }else if(flow!=='owner-cursor'){
+        await Promise.all([page.waitForURL(/auth\.robokassa\.ru/),page.evaluate(()=>{doAct('pay-buy');doAct('pay-buy');})]);
+        st.paid=true;
+        st.refreshDead=['expired','switched'].includes(flow);
+        if(!st.refreshDead)st.ent=[{product:'premium'}];
+        if(flow==='invalid')await page.addInitScript(()=>{
+          const ret=JSON.parse(sessionStorage.getItem('pz_pay'));
+          if(ret){
+            ret.guess='invalid';
+            sessionStorage.setItem('pz_pay',JSON.stringify(ret));
+            localStorage.removeItem('pz_pdd_1_user_acc123456789');
+          }
+        });
+        await page.goto(PAGE+'?InvId=777');
+        if(st.refreshDead){
+          await wait(()=>!acct&&!!payScreen?.pending);
+          st.refreshDead=false;
+          if(flow==='switched')st.accountId='other';
+          else st.ent=[{product:'premium'}];
+          await login();
+          if(flow==='switched'){
+            check('чужой вход не продолжает заказ (@acct-pdd-forecast-owner)',!loads()&&st.creates===1&&await page.evaluate(()=>
+              !payScreen&&!pddPaid()&&!pddProgress().guess&&!pddProgress().passed?.length));
+            continue;
+          }
+        }
+      }
+      await wait(()=>pddPaid()&&!!pddCurrent());
+      const theory=['catalog','owner-cursor'].includes(flow);
+      const guess=!theory&&flow!=='invalid';
+      if(flow==='invalid')check('некорректный прогноз отклонён один раз (@acct-pdd-forecast-owner)',
+        warnings.length===1&&warnings[0]==='[pdd] не удалось восстановить прогноз');
+      if(flow==='login-buy'||flow==='restore'){
+        const success=await rbEvents(page,'purchase_ok');
+        const events=flow==='restore'?await rbEvents(page,'purchase_restore'):success;
+        const p=events[0];
+        check('оплата и восстановление различаются и не содержат ответ (@acct-pdd-forecast-resume)',
+          success.length===+(flow==='login-buy')&&events.length===1&&p.source==='results'&&
+          p.summary==='clean'&&p.forecast===1&&!('guess' in p),flow);
+      }
+      check('после входа восстановлен выбранный билет (@acct-pdd-forecast-owner)',loads()===1&&!realErrors(errors).length&&
+        (st.creates||0)===+!['restore','owner-cursor'].includes(flow)&&await page.evaluate(({theory,guess})=>
+          pddCurrent().id===(theory?'b32q20':'b38q13')&&!pdd&&!payScreen&&pddProgress().answers?.b38q13==null&&
+          !!ovCard.querySelector('[data-act="pdd:confirm"]')===guess&&
+          !!ovCard.querySelector('[data-act="pdd:guess:first"][aria-pressed=true]')===guess,{theory,guess}),flow);
+    }finally{await ctx.close();}
+  }
   for(const flow of ['guest','owner','buy','restore','denied','login']){
     const guest=['guest','login'].includes(flow);
     const st={paymentAccess:'public',protectedScript:protectedBuild.script,
@@ -1023,7 +1112,7 @@ let offerViewA = [], offerClickA = [];
       await wait(()=>pddCurrent()?.id==='b38q13' && !!ovCard.querySelector('.series canvas'));
       if(flow==='buy'||flow==='restore')await checkSeriesEvent(page,flow==='buy'?'purchase_ok':'purchase_restore','b38q13');
       check('покупка продолжает билеты (@app-pdd-series-access)',loads()===1 && (st.creates||0)===+(flow==='buy') &&
-        await page.evaluate(()=>menu.tab==='series'&&!level.practice && !payScreen && pddPaid() && pddPack.version===3 && typeof pddPack.course==='function' && typeof pddPack.route==='function'),flow);
+        await page.evaluate(()=>menu.tab==='series'&&!level.practice && !payScreen && pddPaid() && pddPack.version===4 && typeof pddPack.course==='function' && typeof pddPack.route==='function'),flow);
       if(flow!=='owner')continue;
       const completed=await page.evaluate(()=>{
         const ids=[];

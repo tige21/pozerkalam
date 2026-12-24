@@ -65,6 +65,18 @@ class PremiumWebBuildTest(unittest.TestCase):
                      'Выезжаешь со двора', 'Справа жёлтая прерывистая линия', 'справа подъехала машина ДПС'):
             self.assertTrue(text not in public and text in private, text)
 
+    def test_preview_keeps_grading_in_private_bundle(self):
+        public, private, _ = BUILD.split_premium(self.source)
+        self.assertIn('pdd:guess:', public)
+        self.assertNotIn('"guesses":', public)
+        question = json.JSONDecoder().raw_decode(private[private.index('{"id":"b38q13"'):])[0]
+        self.assertEqual(dict(zip(question['answers'], question['guesses'], strict=True)), {
+            'Проеду первым': 'first', 'Только машину ДПС': 'dps', 'Обе машины': 'both',
+        })
+        for field in ('question', 'why', 'rule'):
+            self.assertNotIn(question[field], public)
+        self.assertNotIn(json.dumps(question['scene'], ensure_ascii=False, separators=(',', ':')), public)
+
     def test_rejects_unclassified_entry_before_paid_boundary(self):
         source = self.source.replace(
             "{ name:'11 ·",
