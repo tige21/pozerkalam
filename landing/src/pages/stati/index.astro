@@ -25,6 +25,10 @@ import { articles } from '../../articles';
       <h2>Параллельная парковка по зеркалам</h2>
       <a href="/metodika/">Когда поворачивать руль →</a>
     </aside>
+    <aside>
+      <h2>Выезд из заснеженного кармана</h2>
+      <a href="/vyezd-iz-karmana/">Что скрывает сугроб →</a>
+    </aside>
   </div>
 </Base>
 <style>
@@ -43,6 +47,7 @@ import { articles } from '../../articles';
   .story:hover { text-decoration:none; }
   .story:hover h2 { color:var(--beam); }
   aside { border-top:1px solid var(--edge-2); padding-top:28px; display:flex; flex-wrap:wrap; gap:12px 28px; justify-content:space-between; }
+  aside + aside { margin-top:28px; }
   aside h2 { font-size:1.4rem; }
   @media(min-width:680px) and (max-width:900px) {
     .story:first-child { grid-template-columns:1fr 1fr; }

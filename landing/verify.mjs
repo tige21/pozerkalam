@@ -140,7 +140,7 @@ const sitemap=readFileSync(new URL('./dist/sitemap.xml',import.meta.url),'utf8')
 const stories=[...sitemap.matchAll(/<loc>https:\/\/pozerkalam\.space(\/stati\/[^/]+\/)<\/loc>/g)].map(m=>m[1]).sort();
 say(stories.length>=3&&sitemap.includes('<loc>https://pozerkalam.space/stati/</loc>'),'раздел и статьи есть в карте сайта');
 const titles=new Set(), descriptions=new Set();
-for (const url of ['/','/metodika/','/avtoshkolam/','/pdd/','/stati/',...stories]) {
+for (const url of ['/','/metodika/','/avtoshkolam/','/pdd/','/vyezd-iz-karmana/','/stati/',...stories]) {
   const ctx=await br.newContext({viewport:{width:1440,height:900}}); const pg=await ctx.newPage();
   const r=await pg.goto(base+url,{waitUntil:'networkidle'});
   await pg.evaluate(()=>window.scrollTo(0,document.body.scrollHeight)); await pg.waitForTimeout(500);
@@ -154,6 +154,13 @@ for (const url of ['/','/metodika/','/avtoshkolam/','/pdd/','/stati/',...stories
   say(await pg.locator('footer.site a[href="/stati/"]').count()===1, `${url}: есть вход в статьи`);
   const canonical='https://pozerkalam.space'+url;
   say(await pg.locator('link[rel="canonical"]').getAttribute('href')===canonical && sitemap.includes('<loc>'+canonical+'</loc>'), `${url}: canonical совпадает с картой сайта`);
+  if(url==='/vyezd-iz-karmana/'){
+    const copy=await pg.locator('article').innerText();
+    say(copy.includes('Volvo S80 указано')&&copy.includes('ПДД РФ сигнал'),'ссылки в разборе выезда отделены от текста');
+  }
+  if(url==='/stati/'||url==='/metodika/'){
+    say(await pg.locator('main a[href="/vyezd-iz-karmana/"]').count()===1, `${url}: есть ссылка на выезд зимой`);
+  }
   if(url.startsWith('/stati/')){
     const title=await pg.title(), description=await pg.locator('meta[name=description]').getAttribute('content');
     say(title&&description&&!titles.has(title)&&!descriptions.has(description), `${url}: уникальные title и description`);
