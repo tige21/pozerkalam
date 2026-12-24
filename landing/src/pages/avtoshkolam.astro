@@ -1,70 +1,70 @@
 ---
 import Base from '../layouts/Base.astro';
 
-const gives = [
-  {
-    h: 'Домашняя отработка',
-    p: 'Ученик гоняет параллельную парковку и эстакаду между занятиями, с телефона. На площадку приезжает уже с навыком.',
-  },
-  {
-    h: 'Процент сдачи',
-    p: 'МВД вводит публичный рейтинг школ по проценту сдачи. Экзаменационный режим считает те же штрафные баллы, что и инспектор.',
-  },
-  {
-    h: 'Ваш бренд',
-    p: 'White-label: страница с логотипом школы и вашим списком упражнений. Ссылку инструктор кидает в чат группы.',
-  },
-  {
-    h: 'Ничего не внедрять',
-    p: 'Нет оборудования, установки и обучения персонала. Работает на любом телефоне и компьютере, офлайн после первого открытия.',
-  },
-];
+const contact = 'mailto:eeper03@mail.ru?subject=' + encodeURIComponent('Пилот тренажёра для автошколы');
 ---
 <Base
   page="schools"
-  title="Тренажёр манёвров для автошколы — «По зеркалам»"
-  description="Тренажёр парковки и экзаменационных манёвров для учеников автошколы: домашняя отработка между занятиями, экзаменационный режим с баллами по регламенту, white-label. Без оборудования и установки."
+  title="Тренажёр парковки для автошкол · Задания для учеников · По зеркалам"
+  description="Дайте ученикам задание на параллельную парковку между уроками вождения. Тренажёр работает в браузере. Бесплатный пилот для одной или двух групп на две недели."
 >
   <div class="wrap page-head">
-    <h1>Аппаратный тренажёр стоит 214 000 ₽ и занимает класс</h1>
-    <p class="lead">«По зеркалам» работает в браузере на телефоне ученика и стоит как пара
-      учебных часов в месяц.</p>
-    <div class="cta-row">
-      <a class="btn lg" href="mailto:eeper03@mail.ru?subject=Тренажёр для автошколы">Обсудить пилот</a>
+    <div>
+      <h1>Дайте ученикам автошколы задание на парковку</h1>
+      <p class="lead">Отправьте группе ссылку. Между уроками ученики потренируются на телефоне
+        или компьютере. На следующем занятии попросите показать, в какой момент они поворачивают руль.</p>
+      <div class="cta-row">
+        <a class="btn lg" href={contact}>Обсудить пилот</a>
+        <a class="btn quiet" href="/play/">Открыть тренажёр</a>
+      </div>
+      <p class="cta-note">Две недели бесплатно для одной или двух групп. Установка не нужна.</p>
     </div>
-    <p class="cta-note">Ответим на письмо и покажем демо на вашей группе.</p>
+    <figure>
+      <a href="/shots/school-parking.webp" aria-label="Увеличить кадр пятого упражнения">
+        <img src="/shots/school-parking.webp" width="1280" height="800" fetchpriority="high"
+             alt="Уровень 5. Справа ряд машин, голубая линия показывает, где остановиться перед поворотом." />
+      </a>
+      <figcaption>Сверьте с учеником <a href="/metodika/">три точки поворота руля</a>.</figcaption>
+    </figure>
   </div>
 
   <section>
     <div class="wrap">
-      <h2>Что получает школа</h2>
+      <h2>Задание для чата группы</h2>
+      <div class="exercise">
+        <article class="card">
+          <h3>Параллельная парковка справа</h3>
+          <p>Открой <a href="/play/">pozerkalam.space/play/</a>. В меню «Уровни» выбери «Двор» и упражнение № 5.</p>
+          <p>Сдай назад в карман. Когда в правом зеркале покажется передний угол задней машины,
+            выпрями руль. Закончи парковку и сохрани снимок экрана с результатом.</p>
+          <p>На занятии покажи снимок инструктору. Назови ориентир, по которому выпрямил руль.</p>
+        </article>
+      </div>
+      <h2>Как провести пилот</h2>
       <div class="cols">
-        {gives.map((g) => (
-          <div><h3>{g.h}</h3><p>{g.p}</p></div>
-        ))}
+        <div><h3>До первого занятия</h3><p>Напишите, сколько у вас учеников и какие манёвры вы сейчас
+          разбираете. Согласуем дату начала и пришлём ссылку для школы.</p></div>
+        <div><h3>Через две недели</h3><p>Вместе посмотрим, сколько учеников открыли тренажёр и сколько
+          дошли до экзамена. По ссылке видны общие результаты группы. Свой заезд ученик показывает сам.</p></div>
+        <div><h3>После пилота</h3><p>Если решите продолжить, обсудим подписку на всю школу.
+          Стоимость согласуем отдельно. Доплаты за каждого ученика нет.</p></div>
       </div>
-
-      <div class="card kerb sched">
-        <p><b>Условия пилота.</b> Первым школам — бесплатный пилот на группу: даёте ученикам
-          ссылку, вместе смотрим на цифры прохождений. Дальше фиксированная подписка на школу,
-          без оплаты «за место».</p>
-        <p><a href="mailto:eeper03@mail.ru?subject=Пилот тренажёра для автошколы">Написать нам</a></p>
-      </div>
-
-      <figure class="shot">
-        <img src="/shots/parallel.webp" width="2000" height="1250" loading="lazy" decoding="async"
-             alt="Параллельная парковка в тренажёре: габаритная рамка, зазоры до соседних машин и подсказка «Руль вправо до упора»." />
-        <figcaption>Тот же манёвр, что на площадке: подсказка ведёт по точкам, зазоры видно в цифрах.</figcaption>
-      </figure>
+      <div class="cta-row"><a class="btn" href={contact}>Написать о группе</a></div>
     </div>
   </section>
 </Base>
 
 <style>
-  .sched { margin-top: clamp(30px, 4vw, 46px); max-width: 64ch; }
-  .sched p { color: var(--mute); }
-  .sched p:last-child { margin-bottom: 0; }
-  .shot { margin: clamp(34px, 4.6vw, 60px) 0 0; }
-  .shot img { border-radius: 14px; border: 1px solid var(--edge); background: var(--asphalt-2); }
-  .shot figcaption { margin-top: 12px; color: var(--faint); font-size: .87rem; max-width: 62ch; }
+  .page-head { display:grid; grid-template-columns:1fr 1.05fr; align-items:center; gap:clamp(28px,4vw,48px); }
+  h1 { font-size:clamp(2rem,4vw,3.8rem); }
+  .page-head + section { padding-top:var(--gap-sec); }
+  .exercise { margin:32px 0 var(--gap-sec); }
+  .exercise a { overflow-wrap:anywhere; }
+  figure > a { display:block; cursor:zoom-in; }
+  h3 { margin-bottom:.75em; }
+  figure { margin:0; }
+  figure img { border-radius:14px; border:1px solid var(--edge); }
+  figcaption { margin-top:12px; color:var(--mute); font-size:.9rem; }
+  figcaption a { text-decoration:underline; text-underline-offset:3px; }
+  @media(max-width:950px) { .page-head { grid-template-columns:1fr; } }
 </style>
