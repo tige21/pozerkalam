@@ -88,6 +88,9 @@ import Base from '../layouts/Base.astro';
 </Base>
 
 <style>
+  :global(body) { --mute: #b9cada; --faint: #aabdd1; }
+  .lead, .hero-cta p { color: #d3dfea; font-weight: 450; }
+  .note, .benefits p { font-weight: 450; }
   .trial {
     display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     gap: clamp(32px, 4vw, 64px); align-items: center;
@@ -111,7 +114,7 @@ import Base from '../layouts/Base.astro';
   .hero-cta picture { width: 100%; }
   .hero-cta img { width: 100%; aspect-ratio: 844 / 390; object-fit: cover; border-radius: 14px; }
   .hero-cta h2 { font-size: clamp(1.35rem, 2vw, 1.65rem); margin-top: .75em; line-height: 1.2; }
-  .hero-cta p { font-size: 1rem; color: var(--mute); margin: .6em 0 1.35em; }
+  .hero-cta p { font-size: 1rem; margin: .6em 0 1.35em; }
   .hero-cta a { margin-top: auto; }
   :global(body:has(#premium:target) header.site.stuck) { background: var(--asphalt); }
   .final:last-of-type { margin-top: clamp(40px, 4vw, 56px); padding-block: 0; }
