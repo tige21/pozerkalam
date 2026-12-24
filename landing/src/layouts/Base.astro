@@ -1,5 +1,6 @@
 ---
 const { title, description, page = '', cover } = Astro.props;
+const tickets = page === 'home' || page === 'pdd';
 const canonical = new URL(Astro.url.pathname, 'https://pozerkalam.space').href;
 ---
 <!DOCTYPE html>
@@ -15,10 +16,10 @@ const canonical = new URL(Astro.url.pathname, 'https://pozerkalam.space').href;
 <meta property="og:type" content={page === 'article' ? 'article' : 'website'}>
 <meta property="og:url" content={canonical}>
 <meta property="og:locale" content="ru_RU">
-<meta property="og:image" content={cover ? new URL(cover.src, canonical).href : page === 'home' ? 'https://pozerkalam.space/og-pdd.jpg' : 'https://pozerkalam.space/og.jpg'}>
+<meta property="og:image" content={cover ? new URL(cover.src, canonical).href : tickets ? 'https://pozerkalam.space/og-pdd.jpg' : 'https://pozerkalam.space/og.jpg'}>
 <meta property="og:image:width" content={cover?.width ?? 2400}>
 <meta property="og:image:height" content={cover?.height ?? 1260}>
-<meta property="og:image:alt" content={cover ? cover.alt : page === 'home' ? 'Ожившие билеты ПДД. Вид из салона на перекрёсток с трамваем и грузовиком.' : 'Тренажёр манёвров «По зеркалам»: параллельная парковка с подсказкой в кадре'}>
+<meta property="og:image:alt" content={cover ? cover.alt : tickets ? 'Ожившие билеты ПДД. Вид из салона на перекрёсток с трамваем и грузовиком.' : 'Тренажёр манёвров «По зеркалам»: параллельная парковка с подсказкой в кадре'}>
 <meta property="og:site_name" content="По зеркалам">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b0f14">
@@ -190,6 +191,7 @@ article li b{color:var(--ink)}
     <span>«По зеркалам» · Тренажёр вождения в браузере</span>
     <nav>
       <a href="/play/">Тренажёр</a>
+      <a href="/pdd/" aria-current={page === 'pdd' ? 'page' : undefined}>Разбор ПДД</a>
       <a href="/metodika/">Методика</a>
       <a href="/stati/">Статьи</a>
       <a href="/avtoshkolam/">Автошколам</a>

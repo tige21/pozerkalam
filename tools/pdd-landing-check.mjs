@@ -84,6 +84,13 @@ async function start(page,mobile){
 try{
   console.log('INFO /play/',build);
   for(const mobile of [false,true]){
+    const article=await open(mobile);
+    await article.goto(site);
+    await article.locator('.practice a[href="/pdd/"]').click();
+    await article.locator('article a[href="/play/?mode=pdd"]').first().click();
+    await article.waitForFunction(()=>window.entries?.length===1);
+    assert.deepEqual(await article.evaluate(()=>[entries[0].launch,pddCurrent()?.id,entries[0].returning]),['landing','b11q15',0]);
+    await article.close();
     const page=await open(mobile);
     assert.deepEqual(await start(page,mobile),['b11q15',0]);
     assert.deepEqual(await page.evaluate(()=>[pddItems().length,entitled('premium')]),[2,false]);

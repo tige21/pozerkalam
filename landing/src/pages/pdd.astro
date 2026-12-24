@@ -1,0 +1,80 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base
+  page="pdd"
+  title="Мигающий жёлтый на перекрёстке — кому уступить по ПДД · По зеркалам"
+  description="В билете 11 ты проезжаешь первым, в билете 12 уступаешь легковой справа. Сравни знаки на двух кадрах из салона и проедь оба перекрёстка бесплатно."
+>
+  <article class="wrap">
+    <header>
+      <p class="label">Билеты ПДД · Вопрос 15</p>
+      <h1>Мигает жёлтый. Смотри на знаки</h1>
+      <p class="lead">Мигающий жёлтый разрешает движение. Регулировщика здесь нет, поэтому перекрёсток нерегулируемый. Определи по знакам, у кого главная дорога.</p>
+    </header>
+
+    <div class="case">
+      <figure>
+        <a href="/shots/pdd-crossing.webp" aria-label="Увеличить кадр из билета 11">
+          <img src="/shots/pdd-crossing.webp" width="1800" height="1200" fetchpriority="high"
+            alt="Справа от дороги знак «Главная дорога» без таблички. Слева трамвай, справа грузовик." />
+        </a>
+        <figcaption>Билет 11. Жёлтый ромб справа от дороги. Нажми на кадр, чтобы увеличить.</figcaption>
+      </figure>
+      <div>
+        <h2>Ты на главной</h2>
+        <p>Найди знак 2.1 «Главная дорога». Ты едешь прямо. Трамвай слева и грузовик справа подъезжают по второстепенной дороге.</p>
+        <p><strong>Оба должны уступить тебе.</strong> У трамвая на второстепенной нет преимущества перед тобой. Убедись, что путь свободен, и проезжай первым.</p>
+        <a class="btn" href="/play/?mode=pdd">Проехать перекрёсток</a>
+        <p class="note">2 билета бесплатно, без регистрации</p>
+      </div>
+    </div>
+
+    <div class="case">
+      <figure>
+        <a href="/shots/pdd-turn.webp" aria-label="Увеличить кадр из билета 12">
+          <img src="/shots/pdd-turn.webp" width="1800" height="1200" loading="lazy"
+            alt="Под жёлтым ромбом табличка с толстой линией направо. Оттуда подъезжает синяя легковая." />
+        </a>
+        <figcaption>Билет 12. Толстая линия на табличке показывает направление главной дороги.</figcaption>
+      </figure>
+      <div>
+        <h2>Главная уходит направо</h2>
+        <p>Ты снова едешь прямо. Посмотри под знак. Теперь на главной вас двое. Синяя легковая подъезжает справа и поворачивает налево поперёк твоего пути.</p>
+        <p><strong>Уступи легковой справа.</strong> Между собой вы разъезжаетесь по правилам равнозначных дорог. Трамвай по-прежнему на второстепенной.</p>
+      </div>
+    </div>
+
+    <div class="end">
+      <p>Сверь с ПДД РФ. В <a href="https://www.consultant.ru/document/cons_doc_LAW_2709/4b7a10a56ed37080fc96999db5f3db6f3aa58cc6/">п. 6.2</a> описаны сигналы светофора, в <a href="https://www.consultant.ru/document/cons_doc_LAW_2709/74cbe820904f4f8ce76047ddbd81d14c8b953d3e/">пп. 13.3 и 13.9–13.11</a> — очерёдность проезда.</p>
+      <h2>Попробуй оба заезда</h2>
+      <p>Выбери ответ и садись за руль. Ты управляешь газом и тормозом. Если уже начинал, игра продолжится с сохранённого билета.</p>
+      <a class="btn" href="/play/?mode=pdd">Начать тренировку ПДД</a>
+      <p class="note">В <a href="/#premium">Премиуме</a> 100 вопросов, из них 87 с заездом. Один платёж, 149&nbsp;₽ навсегда.</p>
+    </div>
+  </article>
+</Base>
+
+<style>
+  article { --mute: #b9cada; padding-top: clamp(20px, 3vw, 40px); }
+  header { max-width: 100%; }
+  .label { font-weight: 600; color: var(--kerb); margin-bottom: .6em; }
+  h1 { font-size: clamp(2.15rem, 4.25vw, 3.8rem); margin-bottom: .4em; }
+  .lead { max-width: 72ch; margin-bottom: 0; }
+  .case { display: grid; grid-template-columns: 1.45fr 1fr; gap: clamp(20px, 4vw, 56px); align-items: center; padding-block: clamp(20px, 4vw, 48px); border-bottom: 1px solid var(--edge-2); }
+  figure { margin: 0; }
+  figure a { display: block; cursor: zoom-in; }
+  img { border-radius: 16px; }
+  figcaption, .note { margin: .7em 0 0; font-size: .9rem; color: var(--mute); line-height: 1.45; }
+  .case h2 { margin-top: 0; }
+  .case p:not(.note) { color: #d3dfea; }
+  .btn { text-decoration: none; text-align: center; }
+  .end { margin-top: 24px; max-width: 62ch; }
+  @media (max-width: 860px) {
+    .case { grid-template-columns: 1fr; }
+    article { max-width: 700px; }
+  }
+  @media (max-width: 480px) {
+    .btn { justify-content: center; width: 100%; padding-inline: .5em; }
+  }
+</style>
