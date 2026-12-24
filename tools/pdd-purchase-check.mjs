@@ -17,7 +17,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-pdd-check-'));
 function protectedGame() {
   const html = path.join(dir,'public.html'), pack = path.join(dir,'levels.js'), min = path.join(dir,'min.html');
   execFileSync('python3',['tools/premium-web-build.py','index.html',html,pack,path.join(dir,'names.json')]);
-  execFileSync('npx',['--yes','html-minifier-terser',html,'-o',min,'--collapse-whitespace','--remove-comments','--minify-css','true','--minify-js','true']);
+  execFileSync('npx',['--yes','--prefer-offline','html-minifier-terser',html,'-o',min,'--collapse-whitespace','--remove-comments','--minify-css','true','--minify-js','true']);
   const source = fs.readFileSync(min,'utf8'), script = fs.readFileSync(pack,'utf8');
   const build = hash(source + hash(script),'hex').slice(0,16);
   fs.renameSync(pack,path.join(dir,build+'.js'));
@@ -185,6 +185,69 @@ try {
   assert.deepEqual(errors,[]);
   console.log('✓ Покупка из экзамена открыла экзамен и платный заезд на светофоре без повторной покупки');
   assert.match(offer,/билеты ПДД/i);
+  await other.close();
+  const forecast=await open((await fixture({provider:'yandex',forecast:true})).session);
+  let creates=0;
+  forecast.on('request',req=>{if(req.url().endsWith('/pay/create'))creates++;});
+  const pick=choice=>tap(forecast,'pdd:guess:'+choice);
+  const marked=()=>forecast.locator('.choices [aria-pressed=true]').getAttribute('data-act');
+  await forecast.evaluate(()=>{
+    doAct('menu:pdd');
+    for(const q of PDD_TRIAL){
+      doAct('pdd:select:'+q.answer);
+      doAct('pdd:wheel');
+      for(let i=0;i<1800&&!paused;i++){
+        input.fwd=i>720;
+        simTick(1/60);
+      }
+      doAct('pdd:advance');
+    }
+  });
+  const before=loads.length;
+  assert.match(await forecast.locator('#pddEnd').innerText(),/149 ₽ навсегда/);
+  await pick('both');
+  await pick('dps');
+  assert.equal(await marked(),'pdd:guess:dps');
+  assert(await forecast.evaluate(()=>!payScreen&&!pddPack&&!pdd&&pddProgress().answers.b38q13==null));
+  await tap(forecast,'pdd:more');
+  assert(await forecast.evaluate(()=>payScreen.intent.guess==='dps'&&payScreen.intent.source==='results'&&!('guess' in payProps())));
+  await forecast.goBack();
+  assert.equal(await marked(),'pdd:guess:dps');
+  assert.equal(creates,0);
+  assert.equal(loads.length,before);
+  console.log('✓ 38/13 · выбор и отмена без счёта и проверки ответа (@acct-pdd-forecast)');
+  await tap(forecast,'pdd:more');
+  const third=await checkout(forecast);
+  const [pending]=await Promise.all([forecast.waitForResponse('**/pay/status?*'),forecast.goto(play+'?InvId='+third)]);
+  assert.equal((await pending.json()).status,'pending');
+  assert(await forecast.evaluate(()=>payScreen.intent.guess==='dps'&&!pddPaid()&&!pddPack));
+  assert.equal(loads.length,before);
+  await forecast.route('**/premium/levels/*',r=>r.fulfill({status:503,json:{}}),{times:1});
+  assert.equal((await fixture({invoice:third})).paid,true);
+  await forecast.waitForFunction(()=>entitled(PAYWALL.product)&&!payScreen&&!pddPaid()&&!!ovCard.querySelector('[data-act="pdd:more"]'));
+  await tap(forecast,'pdd:more');
+  await forecast.waitForFunction(()=>pddPaid()&&pddCurrent()?.id==='b38q13');
+  assert.equal(await marked(),'pdd:guess:dps');
+  assert.equal(creates,1);
+  assert.equal(loads.length,before+1);
+  console.log('✓ 38/13 · после сбоя загружен тот же вопрос без повторного счёта (@acct-pdd-forecast-retry)');
+  await forecast.reload();
+  await ready(forecast);
+  await tap(forecast,'menu:pdd');
+  assert.equal(await marked(),'pdd:guess:dps');
+  if(sandbox)await pick('both');
+  assert.equal(await marked(),sandbox?'pdd:guess:both':'pdd:guess:dps');
+  assert(await forecast.evaluate(()=>!pdd&&pddProgress().answers.b38q13==null&&!pddProgress().attempts?.b38q13));
+  await tap(forecast,'pdd:confirm');
+  const started=await forecast.evaluate(()=>{
+    doAct('pdd:confirm');
+    const b=pddProgress();
+    return [pdd.lesson.id,pdd.lesson.guesses[pddSelected.n],b.answers.b38q13,b.live.b38q13,!!b.guess,!!b.missed?.includes('b38q13'),!paused];
+  });
+  assert.deepEqual(started,['b38q13',sandbox?'both':'dps',+sandbox,+sandbox,false,!sandbox,true]);
+  assert.equal(creates,1);
+  assert.deepEqual(errors,[]);
+  console.log('✓ 38/13 · прогноз пережил перезапуск, зачтён при старте (@acct-pdd-forecast-resume)');
 } finally {
   await browser?.close();
   service?.stdin.end();

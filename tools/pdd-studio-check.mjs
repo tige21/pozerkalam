@@ -262,10 +262,34 @@ try{
     const main=await start('Я на главной, грузовик справа. Еду прямо');
     assert.equal(await main.evaluate(()=>level.city.crossing.yield),false);
     assert.deepEqual(await main.evaluate(()=>level.obs.filter(o=>o.kind==='sign').map(o=>o.pic).sort()),['main','yield']);
+    const rest=await main.evaluate(()=>{
+      const start=bodyPos().v;
+      for(let i=0;i<240;i++){
+        input.back=i<6;
+        simTick(1/60);
+      }
+      return {distance:bodyPos().v-start,speed:car.vel,paused};
+    });
+    assert.deepEqual(rest,{distance:0,speed:0,paused:false});
     await run(main,null);
     await el('outcome').waitFor();
     assert.match(await el('outcome').innerText(),/безопасно/i);
     await el('exit').click();
+    for(const [request,answer,expected] of [
+      ['27/13',2,0],['27/13',1,1],['27/13',null,null],
+      ['Вопрос: Где старт? | Варианты: Лес / Город | Ответ: 1 | Разбор: Выезд. | Сцена: 27/13',0,null]
+    ]){
+      await make(request);
+      if(answer!=null)await page.locator('.choice').nth(answer).click();
+      await el('drive').click();
+      await main.waitForFunction(()=>window.studio?.running());
+      const status=await main.evaluate(()=>({
+        choice:pdd.choice??null,change:!!$('pddChoices').querySelector('[data-change]'),
+        options:$('pddChoices').children.length,still:!pdd.started&&!car.vel
+      }));
+      assert.deepEqual(status,{choice:expected,change:expected!=null,options:expected==null?3:1,still:true},request);
+      await el('back').click();
+    }
     assert.equal(await page.evaluate(()=>!!localStorage.getItem('pz_pdd_1_guest')),false);
   });
   await check('Граница остановки и подсказки (@app-pdd-studio-stop)',async()=>{

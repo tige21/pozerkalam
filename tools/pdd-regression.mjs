@@ -22,7 +22,7 @@ for(const script of ['gherkin-check','pdd-series','pdd-coasting-test','gherkin-r
   'pdd-studio-check','pdd-check','premium-funnel-check'])run('chromium',script);
 
 for(const engine of ['chromium','webkit']){
-  for(const name of ['top100','trial','frame','round','cone','boundary','learning','series']){
+  for(const name of ['top100','trial','frame','round','cone','boundary','learning','series','decisions','metrics']){
     run(engine,'pdd-'+name+'-check');
   }
 }

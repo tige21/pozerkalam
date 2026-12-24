@@ -165,7 +165,45 @@ try{
     await page.setViewportSize({width:844,height:390});
     await tap('back');
   });
+  await check('Прогноз без кассы и оценки (@dist-pdd-preview)',async()=>{
+    await page.evaluate(()=>{
+      localStorage.removeItem(pddKey());
+      pddBook=null;
+      doAct('menu:pdd');
+      for(const q of PDD_TRIAL){
+        doAct('pdd:select:'+q.answer);
+        doAct('pdd:wheel');
+        for(let i=0;i<1800&&!paused;i++){
+          input.fwd=i>720;
+          simTick(1/60);
+        }
+        doAct('pdd:advance');
+      }
+    });
+    const guesses=page.locator('#pddEnd [data-act^="pdd:guess:"]');
+    assert.equal(await guesses.count(),3,'Нет прогноза для 38/13');
+    for(const choice of ['first','dps','both']){
+      const act='pdd:guess:'+choice;
+      await tap(act);
+      assert.equal(await guesses.evaluateAll(rows=>rows.filter(el=>el.ariaPressed==='true').length),1);
+      assert.equal(await button(act).getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('.pdd-right,.pdd-wrong,[data-act="pdd:more"],.paywall').count(),0);
+      assert.doesNotMatch(await body(),/₽|Купить/);
+      assert(await page.evaluate(()=>!payScreen&&!pddPack&&!pdd&&pddProgress().answers.b38q13==null));
+    }
+    await page.reload();await tap('menu:pdd');
+    assert.equal(await button('pdd:guess:both').getAttribute('aria-pressed'),'true');
+    await tap('pdd:repeat');
+    assert(await page.evaluate(()=>pddCurrent().id==='b11q15'&&!pddProgress().guess));
+    assert.deepEqual(errors,[]);
+  });
   await check('Два заезда с ошибкой и продолжением (@app-pdd-series)',async()=>{
+    const site='https://trial.invalid/';
+    const html=(await (await page.request.get(url)).text())
+      .replace('</head>','<script>window.AUTH_PROVIDERS=["vk"];window.PREMIUM_WEB=true</script></head>');
+    await page.route(site+'**',r=>r.fulfill(r.request().url()===site?
+      {status:200,contentType:'text/html',body:html}:{status:404}));
+    await page.goto(site);
     await page.evaluate(()=>localStorage.removeItem(pddKey()));
     await page.reload();await tap('menu:pdd');
     assert.match(await body(),/Билет № 11/);
@@ -212,6 +250,42 @@ try{
     await tap('pdd:repeat');
     assert.match(await body(),/Билет № 11/);
     assert.deepEqual(errors,[]);
+  });
+  await check('Прогноз привязан к действию, порядок ответов не важен (@acct-pdd-forecast-resume)',async()=>{
+    const paid=await listen(0,false,true);
+    try{
+      await page.goto('http://127.0.0.1:'+paid.address().port);
+      await page.evaluate(()=>{pddProgress().guess='first';pddGo('b38q13');});
+      for(const [width,height] of [[568,320],[667,375],[740,360],[844,390],[932,430],[1280,720],[1366,768]]){
+        await page.setViewportSize({width,height});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const blocked=await page.locator('.choices button,.pdd-tools button').evaluateAll(buttons=>buttons.filter(b=>{
+          const r=b.getBoundingClientRect();
+          return r.height<40||r.x<0||r.top<0||r.right>innerWidth+1||r.bottom>innerHeight+1||
+            !b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }).map(b=>b.dataset.act));
+        assert.deepEqual(blocked,[],'Недоступный выбор 38/13 на '+width+'×'+height);
+      }
+      await button('pdd:guess:dps').press('Enter');
+      assert.equal(await button('pdd:guess:dps').getAttribute('aria-pressed'),'true');
+      assert(await page.evaluate(()=>!pdd&&pddProgress().answers?.b38q13==null));
+      await page.setViewportSize({width:844,height:390});
+      const state=await page.evaluate(()=>{
+        const q=pddPack.items.find(q=>q.id==='b38q13');
+        const valid=guesses=>pddValid({...pddPack,items:pddPack.items.map(item=>item===q?{...q,guesses}:item)});
+        const validate=[undefined,[],['first','first','both'],['first','dps','other'],q.guesses].map(valid);
+        const order=[2,0,1];
+        q.answers=order.map(i=>q.answers[i]);
+        q.guesses=order.map(i=>q.guesses[i]);
+        q.answer=order.indexOf(q.answer);
+        pddProgress().guess='first';
+        pddGo(q.id);
+        const selected=ovCard.querySelector('.choices [aria-pressed=true]')?.textContent;
+        doAct('pdd:confirm');
+        return {validate,selected,answer:q.answers[pddSelected?.n],score:pddProgress().answers?.[q.id]};
+      });
+      assert.deepEqual(state,{validate:[false,false,false,false,true],selected:'Проеду первым',answer:'Проеду первым',score:0});
+    }finally{paid.close();}
   });
   await check('Торможение у жёлтой разметки после покупки (@app-pdd-curb-delay)',async()=>{
     const paid=await listen(0,false,true);

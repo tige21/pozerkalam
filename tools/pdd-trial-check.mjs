@@ -107,8 +107,22 @@ try{
         outcomes.push(drive(fps,'gas',false),drive(fps,'follow',false),drive(fps,'wait',true),
           drive(fps,'gas',true),drive(fps,'wait',false));
       }
-      return {outcomes,conflicts,different:phases[0].some((x,i)=>Math.abs(x-phases[1][i])>1)};
+      const delays=[];
+      for(let delay=0;delay<=12;delay++){
+        for(let phase=0;phase<2;phase++){
+          start(true);
+          tick(delay*60,60);
+          if(paused||pdd.started||!pdd.solo||document.querySelector('.drive-cue'))throw Error(id+' самопроверка '+delay);
+          tick(24*60,60,'fwd');
+          if(!paused||!pddMissed().includes(id)||game.hits||COL_ST.touch)throw Error(id+' прогноз '+delay);
+          if(delay>=5&&!pddSuccess(pdd.result))throw Error(id+' свободный путь '+delay);
+          delays.push(pdd.result);
+        }
+      }
+      return {delays,outcomes,conflicts,different:phases[0].some((x,i)=>Math.abs(x-phases[1][i])>1)};
     },id);
+    assert.equal(result.delays.length,26);
+    console.log('INFO',id,'две расстановки, ожидание 0–12 с',result.delays.join(' '));
     const gas=id==='b11q15'?'safe':'route';
     assert.deepEqual(result.outcomes,Array(3).fill([gas,'safe','safe',gas,'safe']).flat(),id);
     assert.ok(result.different,id+' повтор');
@@ -118,6 +132,7 @@ try{
       assert.ok(result.conflicts.some(s=>/встречн/i.test(s)),id);
     }
   }
+  console.log('✓ Ожидание не исправляет неверный прогноз (@app-pdd-trial-delay)');
   assert.deepEqual(errors,[]);
   console.log('✓ Правильный и ошибочный проезд при 30, 60 и 120 Гц (@app-pdd-trial-yield)');
   console.log('✓ Поток движется до старта, короткое нажатие не даёт зачёт (@app-pdd-trial-pedal)');

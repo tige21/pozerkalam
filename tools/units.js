@@ -183,15 +183,35 @@ function unitCheck() {
   };
   reset('P'); drive(2, { fwd: true });
   near('в режиме P газ не трогает машину', car.vel, 0, 1e-9);
-  reset('D'); drive(4, {});
-  near('в D без газа машина ползёт на крипе', car.vel, CAR.creep, 0.2);
+  for(const [sel,dir] of [['D',1],['R',-1]]){
+    reset(sel); drive(1/120);
+    near(sel+' · без газа плавно трогается',car.vel,dir*CAR.creepAccel/120,1e-9);
+    drive(4);
+    near(sel+' · без газа машина ползёт на крипе',car.vel,dir*CAR.creep,0.2);
+    car.vel=dir*(CAR.creep-0.001); drive(1/120);
+    near(sel+' · тяга АКПП ограничена скоростью крипа',car.vel,dir*CAR.creep,1e-9);
+  }
   const oldPdd=pdd;
   try{
-    pdd={engine:{pilot:true}};
-    reset('D'); drive(4);
-    near('до решения на перекрёстке машина стоит',car.vel,0,1e-9);
-    drive(0.1,{fwd:true}); drive(4);
-    near('после короткого касания газа машина останавливается',car.vel,0,1e-9);
+    for(const pilot of [true,false]){
+      const label=pilot?'перекрёсток':'обычный билет';
+      pdd={lesson:{},engine:{pilot}};
+      reset('D'); drive(4);
+      near(label+' · до решения машина стоит',car.vel,0,1e-9);
+      drive(0.1,{back:true}); drive(4);
+      near(label+' · отпускание тормоза не трогает машину',car.vel,0,1e-9);
+      drive(0.1,{fwd:true}); drive(4);
+      near(label+' · после короткого касания газа машина останавливается',car.vel,0,1e-9);
+      drive(1,{fwd:true});
+      ok(label+' · повторное нажатие разгоняет машину',car.vel>CAR.creep);
+      const speed=car.vel;
+      drive(0.5);
+      ok(label+' · после отпускания машина замедляется плавно',car.vel>0&&car.vel<speed);
+      drive(4);
+      near(label+' · после разгона накат заканчивается остановкой',car.vel,0,1e-9);
+      reset('R'); drive(0.1,{fwd:true}); drive(4);
+      near(label+' · задним ходом машина тоже останавливается',car.vel,0,1e-9);
+    }
   }finally{pdd=oldPdd;}
   reset('D'); drive(4, { fwd: true });
   ok('газ разгоняет заметно выше крипа', car.vel > CAR.creep * 2);

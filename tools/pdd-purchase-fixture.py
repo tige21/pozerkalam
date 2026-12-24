@@ -42,6 +42,8 @@ def run():
                 test.assertEqual(grants[0], 1)
                 print(json.dumps({'paid': True}))
             else:
+                if command.get('forecast'):
+                    test.fake.ya_extra = {'id': '781'}
                 buyer = test.login(command['provider'])
                 status, _, headers = test.call('GET', path, token=buyer['access'])
                 test.assertEqual(status, 200 if command['provider'] == 'vk' else 403)

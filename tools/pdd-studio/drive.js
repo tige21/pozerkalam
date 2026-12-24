@@ -1,9 +1,10 @@
 (()=>{
-  const originalWorld=pddWorld,originalMove=pddMove,setup=pddSetup;
+  const originalWorld=pddWorld,setup=pddSetup;
   pddSetup=stage=>{
     setup(stage);
-    if(engine?.choose){
-      pdd.engine=engine;
+    pdd.engine=engine;
+    if(current.kind==='route'){
+      Object.assign(opt,engine.view);
       opt.mirrors=['lane','pass','reverse','yard'].includes(current.turn)||['tow','trailer'].includes(current.vehicle);
     }
   };
@@ -16,9 +17,8 @@
   let current;
   function build(value){
     current=value;
-    return value.kind==='route'?pddRoute(value):pddBuild(value,originalWorld,originalMove);
+    return value.kind==='route'?pddRoute(value):pddBuild(value,originalWorld);
   }
-  pddMove=dt=>engine.move(dt);
   pddFinish=function(result){
     if(!active)return;
     const d=engine.left();
@@ -53,10 +53,11 @@
       pddPhoto(image);
       return image.toDataURL('image/png');
     },
-    start(value,onResult){
+    start(value,onResult,forecast){
       reset();
       done=onResult;
       engine=build(value);
+      if(engine.pick)engine.pick=engine.pick.bind(null,forecast);
       active=true;
       resize();
       pddStart(value.sign==='main'?'b':'a');

@@ -172,35 +172,42 @@ export function verifiedMesh(text) {
   return mesh;
 }
 
-const FACE85='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?_,~()[]{}@%$#';
+const FACE90="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?_,~()[]{}@%$#';|\u0060\\\\";
+
+function unpackFace(s){
+  if(s.length%2)throw Error('Оборвана запись грани');
+  const bytes=new Uint8Array(Math.ceil(s.length*13/16));
+  let bits=0,size=0,j=0;
+  for(let i=0;i<s.length;i+=2){
+    const value=FACE90.indexOf(s[i])*90+FACE90.indexOf(s[i+1]);
+    bits|=(value<4096?value:value+92)<<size;
+    size+=value<92?12:13;
+    while(size>=8){bytes[j++]=bits&255;bits>>>=8;size-=8;}
+  }
+  const len=8+new DataView(bytes.buffer).getUint32(4,true);
+  if(len>j||j-len>1)throw Error('Неверный размер грани');
+  return bytes.subarray(0,len);
+}
 
 export function packFace(buf) {
-  const padded = Buffer.alloc(Math.ceil(buf.length / 4) * 4);
-  buf.copy(padded);
-  let text = '';
-  for (let i=0; i<padded.length; i+=4) {
-    let v=padded.readUInt32BE(i), group='';
-    for (let j=0; j<5; j++) {
-      group=FACE85[v%85]+group;
-      v=Math.floor(v/85);
-    }
-    text+=group;
+  let bits=0,size=0,text='';
+  function emit(){
+    // На пару знаков есть 8100 кодов. Для 8192 значений не хватает 92, у них читаем на бит меньше.
+    const short=(bits&4095)<92;
+    const value=short?bits&4095:(bits&8191)-((bits&4096)?92:0);
+    text+=FACE90[Math.floor(value/90)]+FACE90[value%90];
+    bits>>>=short?12:13;
+    size-=short?12:13;
   }
+  for(const byte of buf){
+    bits|=byte<<size;
+    size+=8;
+    if(size>=13)emit();
+  }
+  if(size)emit();
   if (!Buffer.from(unpackFace(text)).equals(buf)) throw Error('грань изменилась после упаковки');
   return text;
 }
-
-function unpackFace(s){
-  const bytes=new Uint8Array(s.length/5*4);
-  const view=new DataView(bytes.buffer);
-  for(let i=0,j=0;i<s.length;j+=4){
-    let v=0;
-    for(let n=0;n<5;n++) v=v*85+FACE85.indexOf(s[i++]);
-    view.setUint32(j,v);
-  }
-  return bytes.subarray(0,8+view.getUint32(4,true));
-}
-
 const packedAsset=/^(?:cabin-|cmir-|fac-|sky-|tram-|car-wheel|wheel-pad)/;
 function faceAttrs(buf) {
   return `data-face="${packFace(buf)}" data-sha="${createHash('sha256').update(buf).digest('hex')}"`;
@@ -217,8 +224,10 @@ function check() {
     if (a.fac && !new RegExp(`data-asset="${a.key}" data-m="[0-9.]+x[0-9.]+" data-mean="\\d+,\\d+,\\d+"`).test(block)) fails.push(`${a.key}: нет data-m или data-mean`);
     if (packedAsset.test(a.key)) {
       const match=block.match(new RegExp(`data-asset="${a.key}"[^>]*? alt="" data-face="([^"]+)" data-sha="([a-f0-9]{64})"`));
-      if (!match || match[1].length%5) { fails.push(`нет грани ${a.key}`); continue; }
-      const buf=Buffer.from(unpackFace(match[1]));
+      if (!match || match[1].length%2) { fails.push(`нет грани ${a.key}`); continue; }
+      let buf;
+      try{buf=Buffer.from(unpackFace(match[1]));}
+      catch(e){fails.push(a.key+': '+e.message);continue;}
       if (buf.toString('ascii',8,12)!=='WEBP' || createHash('sha256').update(buf).digest('hex')!==match[2])
         fails.push(`повреждена грань ${a.key}`);
       continue;

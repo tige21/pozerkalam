@@ -29,7 +29,7 @@ async function readable(page,selector,action){
         if(!b.matches('.ghost,.linkbtn'))primary.push(b.dataset.act);
         const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
         if(b.disabled||r.height<40||r.top<0||r.left<0||r.right>innerWidth+1||r.bottom>innerHeight+1||
-          !b.contains(hit)||b.scrollWidth>b.clientWidth+1)blocked.push(b.dataset.act);
+          !b.contains(hit)||b.scrollWidth>b.clientWidth+1)blocked.push([b.dataset.act,r.width,r.height,r.y,hit?.tagName]);
       }
       const text=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
       const clipped=[];
@@ -96,6 +96,31 @@ try{
   await tap('pdd:advance');
   assert.deepEqual(errors,[]);
   console.log('✓ Стоп-кадр и короткий разбор на телефоне (@app-pdd-still-frame)');
+  const fallback=await page.evaluate(()=>{
+    pddGo('b12q15');
+    doAct('pdd:select:'+pddCurrent().answer);
+    doAct('pdd:wheel');
+    let fails=0;
+    const warn=console.warn;
+    console.warn=(...args)=>{if(args[0]==='[pdd] недоступен стоп-кадр')fails++;else warn(...args);};
+    try{
+      pdd.engine.capture=()=>{throw Error('Проверка отказа');};
+      render(0);
+      render(0);
+      for(let i=0;i<1800&&!paused;i++){
+        input.fwd=i>720;
+        simTick(1/60);
+      }
+      const text=$('pddFrame').innerText;
+      const shot=!!pdd.stillFrame;
+      doAct('pdd:advance');
+      return {text,shot,fails,continued:!pdd};
+    }finally{console.warn=warn;}
+  });
+  assert.match(fallback.text,/машину справа/);
+  assert.equal(fallback.fails,1);
+  assert.ok(!fallback.shot&&fallback.continued);
+  console.log('✓ При сбое кадра виден разбор, одно предупреждение (@app-pdd-frame-fallback)');
   const guest=await browser.newPage({viewport:{width:568,height:320},hasTouch:true,isMobile:true,serviceWorkers:'block'});
   const root='https://preview.invalid/';
   const html=await (await page.request.get(url)).text();
@@ -127,6 +152,35 @@ try{
     if(mode==='skip')assert.doesNotMatch(summary,/справился|пройдены/i);
     assert.equal(await guest.locator('.pdd-page canvas[data-preview]').count(),+(mode==='ok'));
     assert.equal(await guest.evaluate(()=>!!pddPack||!!pdd||!!payScreen),false);
+    const compare=guest.locator('#pddEnd [data-act="pdd:compare"]');
+    assert.equal(await compare.count(),+(mode==='ok'),'Доступность сравнения '+mode);
+    if(mode==='ok'){
+      const book=()=>guest.evaluate(()=>JSON.stringify(pddProgress()));
+      const before=await book();
+      for(const answer of ['sign','light']){
+        await compare.tap();
+        await readable(guest,'#pddCompare','return');
+        const frames=await guest.locator('#pddCompare canvas').evaluateAll(nodes=>nodes.map(c=>{
+          const {width,height}=c.getBoundingClientRect();
+          if(width<190||height<90)throw Error('Не видна дорога');
+          const {data}=c.getContext('2d').getImageData(.58*c.width,.60*c.height,.09*c.width,.18*c.height);
+          let white=0,black=0;
+          for(let i=0;i<data.length;i+=4){
+            if(Math.min(data[i],data[i+1],data[i+2])>220)white++;
+            if(Math.max(data[i],data[i+1],data[i+2])<40)black++;
+          }
+          return {white,black};
+        }));
+        assert.equal(frames.length,2);
+        assert.ok(frames[1].white>frames[0].white+350&&frames[1].black>frames[0].black+80,'Табличка под знаком '+JSON.stringify(frames));
+        await guest.locator('[data-act="pdd:'+answer+'"]').tap();
+        assert.match(await guest.locator('#pddCompare').innerText(),/табличк/i);
+        await readable(guest,'#pddCompare','return');
+        await guest.locator('footer [data-act="pdd:return"]').tap();
+        assert.equal(await book(),before);
+      }
+      console.log('✓ Сравнение не меняет результат (@app-pdd-frame-compare)');
+    }
     await primary.tap();
     if(mode==='ok'){
       assert.match(await guest.locator('.paywall').innerText(),/149 ₽ навсегда/);
