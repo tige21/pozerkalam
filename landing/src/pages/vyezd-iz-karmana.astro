@@ -1,0 +1,91 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base page="article"
+  title="Как выехать задним ходом из заснеженного кармана · По зеркалам"
+  description="Слева фургон, справа снежный вал. Проверь, что скрыто за ними, когда нужен помощник и куда сместится передний угол машины при повороте."
+>
+  <div class="wrap page-head">
+    <div>
+      <h1>Как выехать из заснеженного кармана</h1>
+      <p class="lead">Ты встал передом к бордюру. Слева фургон, справа снежный вал.
+        В зеркалах пусто. А если за фургоном идёт человек?</p>
+      <p class="decision">Останься на месте, пока не убедишься, что с обеих сторон путь свободен.</p>
+    </div>
+    <figure>
+      <svg viewBox="0 0 460 328" role="img" aria-labelledby="scheme-title scheme-desc">
+        <title id="scheme-title">Вид сверху на выезд со стоянки</title>
+        <desc id="scheme-desc">Синяя машина стоит задом к проезду. Слева из-за фургона к ней идёт пешеход.
+          Справа обзор закрывает снег. Заштрихованы зоны, которые не видно с места водителя.</desc>
+        <defs>
+          <pattern id="blind" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+            <path d="M0 0V10" stroke="var(--kerb)" stroke-width="3" opacity=".56"/>
+          </pattern>
+        </defs>
+        <path fill="#202c39" d="M0 235H460V328H0z"/>
+        <path fill="none" stroke="#607287" stroke-width="3" d="M23 27H437M78 27V222M183 27V222M277 27V222M382 27V222"/>
+        <path fill="url(#blind)" d="M0 235H172L142 328H0ZM316 235H460V328H358Z"/>
+        <rect x="89" y="46" width="83" height="188" rx="13" fill="#8496a9"/>
+        <path fill="#223244" d="M96 70Q130 59 165 70L160 96H101Z"/>
+        <path fill="none" stroke="#62778c" stroke-width="4" d="M108 116v96m15-96v96m15-96v96m15-96v96"/>
+        <path fill="#d0dfed" d="M300 55Q327 32 355 51T374 113Q397 142 366 191Q374 242 323 234Q290 223 299 183T291 106Q284 73 300 55Z"/>
+        <rect x="196" y="63" width="68" height="149" rx="16" fill="var(--beam-lo)"/>
+        <path fill="#17283c" d="M202 98Q230 87 258 98L253 120H207ZM207 164H253L258 185Q230 193 202 185Z"/>
+        <path stroke="var(--stop)" stroke-width="5" d="M203 205h14m26 0h14"/>
+        <g fill="none" stroke="var(--kerb)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M45 266l10 9 10-5m-10 5 1 11-9 12m9-12 11 11M82 282h76m-10-10 10 10-10 10"/>
+        </g>
+        <circle cx="55" cy="260" r="6" fill="var(--kerb)"/>
+        <g fill="var(--ink)" font-size="16" font-weight="650" text-anchor="middle">
+          <text x="230" y="19">Бордюр</text><text x="230" y="284">Проезд</text>
+          <text x="332" y="149" fill="#17283c">Снег</text>
+        </g>
+      </svg>
+      <figcaption>Синяя машина твоя. Штриховка показывает, где может скрываться пешеход.
+        Границы на схеме условные.</figcaption>
+    </figure>
+  </div>
+  <section class="wrap">
+    <article>
+      <h2>Проверь, что скрывает снег</h2>
+      <p>Пока машина стоит, обойди её. Посмотри, где заканчивается вал у заднего бампера.
+        Проверь оба передних угла. Когда повернёшь руль на заднем ходу, передняя часть
+        машины уйдёт в другую сторону.</p>
+      <p>Очисти стёкла и зеркала, убери снег с камеры и датчиков по инструкции к машине.
+        Например, в <a href="https://www.volvocars.com/ru-md/support/car/s80/article/e345e4c9352538b6c0a801e800ea8794/22831b1cb66832f4c0a801e8007ae1ea/5bb1fba2f78b9602c0a801e8019a8794/">руководстве Volvo S80</a> указано, что снег на датчиках может вызвать ложный сигнал. Услышал сигнал — остановись
+        и проверь зазор.</p>
+      <h2>Если из салона проезд не виден</h2>
+      <p>Пока ты садился за руль, за машиной мог появиться человек. Снова посмотри по сторонам,
+        в зеркала и назад. Фургон по-прежнему закрывает обзор? Попроси помощника посмотреть
+        на проезд с безопасного места вне пути машины. Заранее договоритесь о сигнале остановки.</p>
+      <p class="card kerb">Потерял помощника из виду — остановись. Если проверить проезд некому
+        и ты не видишь, свободен ли путь, отложи выезд.</p>
+      <h2>Следи за передним углом</h2>
+      <p>Заранее включи указатель поворота. Пропусти тех, кто идёт или едет по проезду.
+        Убедись, что путь свободен, и медленно сдай назад. Смотри в обе стороны.</p>
+      <p>Если корма идёт вправо, левый передний угол приближается к фургону.
+        Как только перестал видеть зазор, остановись и проверь его снова.</p>
+      <p>По <a href="https://www.consultant.ru/document/cons_doc_LAW_2709/2fdfa8559de67744dab415a31c1f987bc016016b/">пунктам 8.1, 8.2 и 8.12 ПДД РФ</a> сигнал поворота не даёт преимущества. Сдавать назад можно только без опасности и помех.
+        Если нужна помощь другого человека, водитель обязан её попросить. На перекрёстках и
+        в местах из пункта 8.11 задний ход запрещён.</p>
+      <h2>Проверь траекторию в тренажёре</h2>
+      <p>Открой «Уровни» → «Двор» → «Параллельная парковка справа».
+        Сдай назад с поворотом и проследи сверху, куда уходит нос машины.
+        Упражнение проходит без снега. <a href="/metodika/">Сверь ориентиры в зеркалах</a>.</p>
+    </article>
+    <div class="cta-row"><a class="btn" href="/play/">Открыть тренажёр</a><a href="/stati/">Все статьи о зиме</a></div>
+  </section>
+</Base>
+
+<style>
+  .page-head { display:grid; grid-template-columns:1.15fr 1fr; gap:clamp(28px,5vw,68px); align-items:center; }
+  h1 { font-size:clamp(2rem,4.4vw,4rem); }
+  .decision { max-width:42ch; margin:0; color:var(--kerb); font-weight:650; }
+  figure { margin:0; border:1px solid var(--edge-2); background:var(--asphalt-2); border-radius:16px; overflow:hidden; }
+  svg { display:block; width:100%; margin-top:14px; }
+  figcaption { padding:16px 20px; font-size:.92rem; color:var(--mute); }
+  .page-head + section { padding-top:clamp(32px,5vw,64px); }
+  article h2:first-of-type { margin-top:0; }
+  article .card { color:var(--ink); }
+  @media(max-width:800px) { .page-head { grid-template-columns:1fr; } }
+</style>
