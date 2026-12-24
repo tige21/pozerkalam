@@ -65,6 +65,16 @@ for (const vp of [{width:1920,height:1080},{width:1440,height:900},{width:1440,h
     return road>cv.width*0.5;
   });
   say(street,`${vp.width}x${vp.height}: показ парковки работает на странице методики`);
+  await pg.locator('main a[href="/vyezd-iz-karmana/"]').click();
+  await pg.waitForURL(base+'/vyezd-iz-karmana/');
+  await pg.evaluate(()=>document.fonts.ready);
+  say(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), `${vp.width}x${vp.height}: схема выезда помещается по ширине`);
+  say(await pg.locator('main a[href="/play/"]').count()===1,'из зимнего разбора можно начать тренировку');
+  await pg.goto(base+'/avtoshkolam/');
+  await pg.evaluate(()=>document.fonts.ready);
+  say(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), `${vp.width}x${vp.height}: задание автошколы помещается по ширине`);
+  say(await pg.locator('article a[href="/play/"]').count()===1,'из задания можно открыть игру');
+  say(await pg.locator('main a[href^="mailto:"][href*="subject="]').count()===2,'обе ссылки открывают письмо о пилоте');
   say(errs.length===0, `${vp.width}x${vp.height}: без ошибок JS`);
   await ctx.close();
 }
