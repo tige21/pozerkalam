@@ -6,61 +6,184 @@ import Base from '../layouts/Base.astro';
   title="Три точки руля: как парковаться по зеркалам"
   description="Методика параллельной парковки по зеркалам: настройка зеркал перед манёвром, три точки поворота руля, ориентир 45 градусов. Пошаговый разбор и тренировка в браузере."
 >
-  <div class="wrap page-head">
-    <h1>Три точки руля в параллельной парковке</h1>
-    <p class="lead">Инструктор называет три точки поворота руля и два ориентира в зеркалах.
-      Разбираем их по порядку — и сразу пробуем в тренажёре.</p>
-  </div>
+  <section class="hero" id="hero">
+    <div class="hero-stage">
+      <canvas class="hero-canvas" aria-hidden="true"></canvas>
+      <div class="hero-scrim" aria-hidden="true"></div>
+      <noscript>
+        <img class="hero-fallback" src="/shots/parallel.webp" width="2000" height="1250"
+             alt="Параллельная парковка в тренажёре: машина под 45 градусов к бордюру, на экране габаритная рамка и зазоры до соседних машин." />
+      </noscript>
+
+      <div class="hero-copy">
+        <h1>Параллельная парковка по зеркалам</h1>
+        <p class="lead">Прокрути страницу и следи за рулём.</p>
+        <a class="btn" href="/play/">Начать тренировку</a>
+      </div>
+
+      <div class="hero-coach" aria-hidden="true">
+        <span class="hero-wheel"></span>
+        <b data-step-title>Зеркала вровень</b>
+        <span data-step-act>Едешь вдоль ряда в 0,8 м: твоё зеркало против его зеркала, твоя корма — на полметра позади его кормы. Стоп.</span>
+      </div>
+      <div class="hero-tel" aria-hidden="true">
+        <div><span class="tel-k">до бордюра</span><span class="tel-v" data-tel="kerb">3,00</span><span class="tel-u">м</span></div>
+        <div><span class="tel-k">до задней</span><span class="tel-v" data-tel="rear">3,00</span><span class="tel-u">м</span></div>
+        <div><span class="tel-k">руль</span><span class="tel-v tel-w" data-tel="wheel">прямо</span></div>
+        <div><span class="tel-k">передача</span><span class="tel-v" data-tel="gear">D</span></div>
+      </div>
+      <div class="hero-prog" aria-hidden="true"><i></i></div>
+    </div>
+  </section>
 
   <section>
     <div class="wrap">
       <article>
-        <h2>Сначала настрой зеркала</h2>
-        <p>В боковом зеркале должна быть видна узкая полоска своего борта — примерно пятая
-          часть ширины зеркала — и горизонт по центру. Ручка задней двери при этом стоит
-          у внутреннего края чуть ниже середины: по ней зеркало и выставляют.</p>
-        <p>Для парковки зеркало опускают ниже, до заднего колеса и кромки бордюра.
-          С таким зеркалом прижимаются вплотную и не режут диски.</p>
-
-        <h2>Три точки параллельной парковки</h2>
+        <h2>Настрой зеркала</h2>
+        <p>Оставь в боковом зеркале узкую полоску своего борта. Опусти правое зеркало,
+          чтобы видеть колесо и бордюр.</p>
+        <h2>Три точки поворота руля</h2>
         <ol>
-          <li><b>Точка старта.</b> Встань в 0,6–1,0 м сбоку от передней машины и сдавай назад,
-            пока твоё зеркало не поравняется с её зеркалом. Твоя корма при этом на полметра
-            позади её кормы: бампер в бампер в карман 6,4 м уже не вписаться — второй дугой
-            нос заденет соседа. Здесь руль вправо до упора.</li>
-          <li><b>Точка 45°.</b> Когда машина встала под 45° к ряду (в правом зеркале виден
-            передний угол задней машины), выпрями руль и сдай назад ещё около полуметра.</li>
-          <li><b>Точка доворота.</b> Руль влево до упора — корма уже в кармане, нос заходит
-            следом. Как только машина встала вдоль бордюра, выпрямись и подай вперёд на середину.</li>
+          <li><b>Старт.</b> Встань в 0,6–1 м от передней машины. Сдавай назад, пока
+            зеркала не поравняются. Выверни руль вправо до упора.</li>
+          <li><b>Угол 45°.</b> В правом зеркале покажется передний угол задней машины.
+            Выпрями руль и сдай назад ещё полметра.</li>
+          <li><b>Доворот.</b> Выверни руль влево до упора. Когда машина встанет вдоль
+            бордюра, выпрями руль и подай вперёд до середины кармана.</li>
         </ol>
-        <p>Ошибка почти всегда одна: первая точка взята рано. Проезжай карман дальше, чем
-          кажется нужным, — он должен целиком уйти за корму.</p>
+        <p>Задеваешь соседа спереди? В начале заезда отступи на полметра назад от его заднего бампера.</p>
       </article>
-
-      <div class="card scene-card">
-        <p>Цифры не подгоняются под картинку: радиус по задней оси 3,84 м, кузов 4,42 × 1,80 м,
-          руль от упора до упора 1,49 оборота. Из них и получается, что боковой сдвиг за две
-          дуги равен 2R(1−cos φ): отсюда и берётся 45°.</p>
-      </div>
-
-      <article>
-        <h2>Чему не учат аркады</h2>
-        <p>В играх про парковку машина крутится на месте и прощает всё. В жизни радиус
-          разворота почти 12 метров, руль на месте выкручивается полторы секунды, а бордюра
-          под дверью просто не видно — из-за руля скрыто 5,4 метра дороги впереди.</p>
-        <p>Тренировать надо <b>ориентиры</b>: что и в каком зеркале ты должен увидеть,
-          прежде чем крутить руль.</p>
-      </article>
-
       <div class="cta-row">
-        <a class="btn lg" href="/play/">Тренировать параллельную парковку</a>
+        <a class="btn lg" href="/play/">Начать тренировку</a>
       </div>
-      <p class="cta-note">Выбери уровень 5 «Параллельная парковка справа». Демонстрация показывает эталонный заезд.</p>
+      <p class="cta-note">В уровнях выбери «Параллельная парковка справа».</p>
     </div>
   </section>
 </Base>
 
 <style>
-  .scene-card { margin-top: clamp(30px, 4vw, 46px); max-width: 62ch; }
-  .scene-card p { color: var(--mute); margin: 0; }
+  /* Герой: прокрутка тянет один прикреплённый кадр — это и есть манёвр. Высота задаёт,
+     сколько скролла уходит на показ: прокрутка сцены = высота − 100vh (`park.js`, span).
+     Копия уходит на 10 % прокрутки, поэтому высота и длина ленты реплик — связанная пара,
+     и считается она в пикселях прокрутки на реплику (порог читаемости — 110 px на десктопе
+     и 90 px на телефоне, примерно один щелчок колеса; замер — tools/hero-tape.mjs). Было
+     240vh: 1260 px прокрутки на 1440×900 и 1,4 экрана без единой строки текста — кто не
+     понял с первого экрана, уходил здесь. 185vh даёт 765 px, из них 689 px молчащих
+     (0,77 экрана) и по 111 px на каждую из шести реплик. Короче сделать нельзя, не выкинув
+     реплику: на 150vh их достаётся по 90 px, на 175vh — по 98 px. */
+  .hero { height: 185vh; position: relative; padding: 0; }
+  @media (prefers-reduced-motion: reduce) { .hero { height: auto; } }
+  .hero-stage {
+    position: sticky; top: 0; height: 100vh; height: 100svh;
+    overflow: hidden; background: var(--asphalt);
+  }
+  .hero-canvas { position: absolute; inset: 0; display: block; }
+  /* Сцена стоит на месте всю прокрутку, уходит только копия, поэтому читаемость
+     даёт градиент. Его границы ставит скрипт по реальному низу блока копии
+     (--scrim-a/b): проценты от высоты расходились с текстом на низких экранах. */
+  .hero-scrim {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg,
+      var(--asphalt) 0 var(--scrim-a, 30%),
+      rgba(11,15,20,.55) calc(var(--scrim-a, 30%) + (var(--scrim-b, 60%) - var(--scrim-a, 30%)) * 0.55),
+      rgba(11,15,20,0) var(--scrim-b, 60%));
+    transition: opacity .55s ease;
+  }
+  .hero.open .hero-scrim { opacity: 0; }
+  .hero-fallback { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+
+  .hero-copy {
+    position: absolute; left: 50%; transform: translateX(-50%); top: 6vh;
+    width: min(100% - var(--gut) * 2, 860px); text-align: center;
+    z-index: 2; transition: opacity .5s ease, transform .5s ease;
+  }
+  .hero-copy h1 { font-size: clamp(2rem, 4.5vw, 4rem); }
+  .hero-copy .lead { margin: .9em auto 1.2em; }
+  .hero.open .hero-copy {
+    opacity: 0; transform: translate(-50%, -22px); pointer-events: none; visibility: hidden;
+    transition: opacity .5s ease, transform .5s ease, visibility 0s linear .5s;
+  }
+
+  /* HUD героя занимает те же места, что в игре: карточка сверху по центру,
+     полоса телеметрии внизу слева, зеркало (его рисует canvas) внизу справа. */
+  .hero-coach, .hero-tel {
+    position: absolute; z-index: 2; opacity: 0; pointer-events: none;
+    transition: opacity .45s ease, transform .45s ease;
+  }
+  .hero-coach { transform: translate(-50%, -10px); }
+  .hero-tel { transform: translateY(10px); }
+  .hero.open .hero-coach { opacity: 1; transform: translate(-50%, 0); }
+  .hero.open .hero-tel { opacity: 1; transform: none; }
+
+  .hero-coach {
+    left: 50%; top: calc(58px + clamp(14px, 2.2vh, 26px)); width: min(100% - var(--gut) * 2, 620px);
+    background: var(--glass); border: 1px solid rgba(120,190,255,.30);
+    border-left: 4px solid rgba(120,190,255,.7); border-radius: 0 10px 10px 0;
+    padding: 10px 16px; font-size: .93rem; line-height: 1.45; color: #e2f2ff; text-align: left;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .hero-coach b { font-weight: 650; }
+  .hero-coach b::after { content: '.'; margin-right: .32em; }
+  .hero-coach span[data-step-act] { color: #b9d6ee; }
+  .hero-wheel {
+    width: 15px; height: 15px; border: 2px solid var(--beam); border-radius: 50%;
+    display: inline-block; position: relative; vertical-align: -2px; margin-right: 8px;
+    transition: transform .3s ease;
+  }
+  .hero-wheel::before {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 7px;
+    background: var(--beam); transform: translate(-50%, -100%);
+  }
+
+  .hero-tel { left: var(--gut); bottom: clamp(22px, 3.5vh, 38px); display: flex; flex-wrap: wrap; gap: 8px; }
+  .hero-tel > div {
+    background: var(--glass); border: 1px solid var(--edge); border-radius: 8px;
+    padding: 6px 11px; display: flex; align-items: baseline; gap: 6px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .hero-tel .tel-v { font-size: .95rem; color: #fff; }
+  .hero-tel .tel-w { font-size: .84rem; font-weight: 550; }
+  .hero-tel .tel-u { color: var(--faint); font-size: .78rem; }
+
+  .hero-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.06); z-index: 3; }
+  .hero-prog i { display: block; height: 100%; background: var(--beam); transform-origin: 0 50%; transform: scaleX(0); }
+
+  @media (max-width: 899px) {
+    .hero-coach { top: 70px; font-size: .87rem; padding: 9px 13px; }
+    .hero-tel { right: var(--gut); bottom: 14px; gap: 6px; }
+    .hero-tel > div { flex: 1 1 0; }
+    .hero-tel > div:nth-child(n+3) { display: none; }
+  }
+  @media (max-height: 580px) {
+    .hero-copy { top: 12px; }
+    .hero-copy h1 { font-size: 1.5rem; }
+    .hero-copy .lead { font-size: .96rem; margin: .5em auto; }
+  }
+  /* Блок стоит последним в файле намеренно: правила для телефона (max-width:899px) задают
+     `.hero-coach { top: … }` ниже по каскаду, и при той же специфичности победило бы то,
+     что написано позже. Со «уменьшить движение» сцена не едет, поэтому копия и не уезжает:
+     `paint` ставит open=1 сразу, и `.hero.open` прятал H1, лид и кнопку — на первом экране
+     оставались только стоящая машина и карточка «Готово». Карточка при этом переезжает вниз,
+     к телеметрии, иначе ложится прямо на заголовок. */
+  @media (prefers-reduced-motion: reduce) {
+    .hero.open .hero-copy {
+      opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%);
+    }
+    /* Затемнение остаётся вместе с копией: `.hero.open` гасит его, и лид с подписью легли
+       прямо на машины и на линию траектории — геометрически ничего не перекрывалось, а
+       читать было нельзя. Границы градиента `park.js` считает по реальному низу копии. */
+    .hero.open .hero-scrim { opacity: 1; }
+    .hero-copy .lead { display: none; }
+    .hero-coach { top: auto; bottom: calc(clamp(22px, 3.5vh, 38px) + 56px); }
+  }
+  @media (prefers-reduced-motion: reduce) and (max-height: 780px) {
+    .hero-coach, .hero-tel { display: none; }
+  }
 </style>
+
+<script>
+  import { mount } from '../scripts/park.js';
+  const hero = document.getElementById('hero');
+  if (hero) mount(hero);
+
+</script>

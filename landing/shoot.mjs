@@ -67,7 +67,7 @@ for (const d of DEVICES) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${d.id} ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${d.id} console ${m.text()}`); });
-  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  await page.goto(base + '/metodika/', { waitUntil: 'networkidle' });
   await page.waitForTimeout(350);
 
   const hero = await page.evaluate(() => {
@@ -81,7 +81,7 @@ for (const d of DEVICES) {
     await page.screenshot({ path: f });
     made.push(path.basename(f));
   }
-  /* Ниже героя — по одному кадру на сцену */
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
   const tops = await page.evaluate(() => [...document.querySelectorAll('section.scene, section.final')].map((s) => s.offsetTop));
   for (let i = 0; i < tops.length; i++) {
     await page.evaluate((y) => window.scrollTo(0, y), tops[i] - 40);
