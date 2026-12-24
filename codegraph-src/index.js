@@ -997,6 +997,274 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 "use strict";
 /* ---------- canvas ---------- */
 const canvas = document.getElementById('view');
@@ -2858,7 +3126,13 @@ function signPic(pic){
   return imgCanvas('sign-'+pic, 128, 128, (g,w,h)=>{
     const cx=w/2, cy=h/2;
     g.lineJoin='round'; g.lineCap='round';
-    if(pic==='stop'){
+    if(pic==='deadRight'){
+      g.fillStyle='#1754af'; g.fillRect(0,0,w,h);
+      g.fillStyle='#fff'; g.fillRect(32,12,17,104); g.fillRect(47,55,49,17);
+      g.fillRect(79,35,32,58);
+      g.fillStyle='#eb202b'; g.fillRect(83,39,24,50);
+    }
+    else if(pic==='stop'){
       g.fillStyle='#f4f6f8'; g.textAlign='center'; g.textBaseline='middle';
       g.font='700 38px -apple-system, "Segoe UI", Roboto, sans-serif';
       g.fillText('СТОП', cx, cy+2);
@@ -3209,12 +3483,33 @@ function mirImgLoad(){
   }
 }
 const CABIN_OLD=/[?&]cabin=old/.test(location.search);
+const FACE85='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?_,~()[]{}@%$#';
+function unpackFace(s){
+  const bytes=new Uint8Array(s.length/5*4);
+  const view=new DataView(bytes.buffer);
+  for(let i=0,j=0;i<s.length;j+=4){
+    let v=0;
+    for(let n=0;n<5;n++) v=v*85+FACE85.indexOf(s[i++]);
+    view.setUint32(j,v);
+  }
+  return bytes.subarray(0,8+view.getUint32(4,true));
+}
+
+async function decodeAsset(img){
+  if(img.dataset.face && !img.src){
+    const bytes=unpackFace(img.dataset.face);
+    let raw='';
+    for(let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    img.src='data:image/webp;'+'base64,'+btoa(raw);
+  }
+  return img.decode();
+}
 function cubeFaces(root, desc, prefix){
   const keys=Object.keys(desc.faces);
   return Promise.all(keys.map(k=>{
     const img=root.querySelector('img[data-asset="'+prefix+'-'+k+'"]');
     if(!img) return Promise.reject(new Error('нет грани '+prefix+'-'+k));
-    return img.decode().then(()=>{
+    return decodeAsset(img).then(()=>{
       if(!img.naturalWidth || img.naturalWidth!==img.naturalHeight) throw new Error('грань '+prefix+'-'+k+' не квадрат');
       return img;
     });
@@ -3249,7 +3544,7 @@ function cabinBakeLoad(){
   }).then(()=>{
     const pad=root.querySelector('img[data-asset="wheel-pad"]');
     if(!pad){ console.warn('[assets] подушка руля: нет картинки — рисуется прежняя'); return; }
-    return pad.decode().then(()=>{
+    return decodeAsset(pad).then(()=>{
       const c=document.createElement('canvas'), k=WHEEL_PAD.crop, sw=pad.naturalWidth*k, sh=pad.naturalHeight*k;
       c.width=Math.round(sw); c.height=Math.round(sh);
       c.getContext('2d').drawImage(pad,(pad.naturalWidth-sw)/2,(pad.naturalHeight-sh)/2,sw,sh,0,0,c.width,c.height);
@@ -3428,11 +3723,22 @@ function readMesh(text){
       }
       return a;
     };
-    model.v=read(model.v).map(i=>data.values[i]);
+    const signed=x=>(x>>>1)^-(x&1);
+    if(typeof data.normals==='string'){
+      const n=read(data.normals).map(i=>signed(i)/1000);
+      data.normals=[];
+      for(let i=0;i<n.length;i+=3) data.normals.push(n.slice(i,i+3));
+    }
+    const v=read(model.v);
+    if(data.delta) for(let i=0;i<v.length;i++) v[i]=(v[i-3]||0)+signed(v[i]);
+    model.v=v.map(i=>data.values[i]);
     const a=read(model.f), faces=[];
+    let last=0;
     for(let i=0;i<a.length;){
       const len=a[i++], style=a[i++], normal=a[i++];
-      faces.push([style,data.normals[normal],...a.slice(i,i+len)]);
+      const indices=a.slice(i,i+len);
+      if(data.delta) for(let j=0;j<len;j++) indices[j]=last+=signed(indices[j]);
+      faces.push([style,data.normals[normal],...indices]);
       i+=len;
     }
     model.f=faces;
@@ -3478,7 +3784,7 @@ function carModelLoad(){
   for(const st of ['', ...CAR_STYLES.map(x=>'-'+x)]) for(const d of ['wheel']){
     const k=d+st, img=root.querySelector('img[data-asset="car-'+k+'"]');
     if(!img){ if(!st) console.warn('[assets] кузов: нет картинки '+k+' — грань без неё'); continue; }
-    jobs.push(img.decode().then(()=>{ carModel.img[k]=img; }).catch(e=>console.warn('[assets] кузов: '+k+' не распаковалась — грань без неё')));
+    jobs.push(decodeAsset(img).then(()=>{ carModel.img[k]=img; }).catch(e=>console.warn('[assets] кузов: '+k+' не распаковалась — грань без неё')));
   }
   Promise.all(jobs).then(()=>{ carModel.imgDone=true; });
 }
@@ -3565,7 +3871,7 @@ function worldImgLoad(){
   for(const k of ['tram-front','tram-side-end','tram-side-mid','sky-pano']){
     const img=root.querySelector('img[data-asset="'+k+'"]');
     if(!img){ console.warn('[assets] '+k+': нет картинки — рисуется прежний вид'); continue; }
-    img.decode().then(()=>{ worldImg[k]=img;
+    decodeAsset(img).then(()=>{ worldImg[k]=img;
       /* цвет над картинкой неба — её верхний ряд: при взгляде вверх выше панорамы */
       if(k==='sky-pano'){ const c=document.createElement('canvas'); c.width=1; c.height=1; const g=c.getContext('2d');
         g.drawImage(img,0,0,img.naturalWidth,4,0,0,1,1); const d=g.getImageData(0,0,1,1).data; worldImg.skyTop='rgb('+d[0]+','+d[1]+','+d[2]+')'; }
@@ -3587,7 +3893,7 @@ function facLoad(){
     if(!img || m.length!==2 || !(m[0]>0 && m[1]>0) || c.length!==3 || c.some(x=>!(x>=0 && x<=255))){
       console.warn('[assets] '+k+': нет картинки или её размера — рисованная плитка'); continue; }
     const t=FAC[k]={key:k, w:m[0], h:m[1], mean:c, img:null, pats:null, ks:null};
-    img.decode().then(()=>{ t.img=img; }).catch(()=>{ delete FAC[k]; console.warn('[assets] '+k+': не распаковалась — рисованная плитка'); });
+    decodeAsset(img).then(()=>{ t.img=img; }).catch(()=>{ delete FAC[k]; console.warn('[assets] '+k+': не распаковалась — рисованная плитка'); });
   }
 }
 facLoad();
@@ -4628,7 +4934,7 @@ function cityProps(spec, pt, radius, arms, obs, bld, hull){
   const add=(p)=>{ list.push(p); return p; };
   /* 0. остановки — первыми: павильон, знак и площадка занимают свой кусок тротуара, газона и полосы */
   const stops=[], paveZ=[], zig=markSink(), KEEP=stopKeep();
-  for(const S of CITY_STOPS){
+  for(const S of spec.stops || CITY_STOPS){
     const r=spec.roads.find(x=>streetName(x)===S.street && String(x.a)===String(S.a));
     if(!r){ console.warn('[props] остановка: нет улицы «'+S.street+'» от '+S.a); continue; }
     const A=pt(r.a), f=fuv(r._yaw), rt=ruv(r._yaw), sx=S.side, dir=sx>0 ? 1 : -1;
@@ -5268,6 +5574,7 @@ function trafficLight(u,v,yaw,group,offset,green){
           col:[92,98,106], group:group||'NS', offset:offset||0, green:green||LIGHT_GREEN};
 }
 function lightPhase(o){
+  if(o.pddLight)return o.pddLight==='red'&&game.t<7?'R':'G';
   const base = (o.group==='EW' ? LIGHT_CYCLE/2 : 0) + (o.offset||0);
   /* lightShift — сдвиг фаз на заезд практики: светофор встречает игрока каждый раз по-разному.
      У учебных уровней и экзамена 0 — их показы и сценарии считаны от game.t */
@@ -5471,13 +5778,23 @@ function pedTick(a, s, dt){
    рук по пройденному пути */
 function emitPed(o){
   const f=fuv(o.yaw), r=ruv(o.yaw), s=o.act, go=s && s.v>0.15;
-  const sw = go ? Math.sin(s.s/0.72*Math.PI)*0.15 : 0;
+  const sw = go && !o.riding ? Math.sin(s.s/0.72*Math.PI)*0.15 : 0;
   const at=(fw,lt)=>({u:o.u+f.u*fw+r.u*lt, v:o.v+f.v*fw+r.v*lt});
   for(const k of [-1,1]){ const p=at(sw*k, 0.09*k); pushBox(p.u,0.42,p.v,0.062,0.42,0.075,o.yaw,o.pants); }
   pushBox(o.u,1.13,o.v,0.19,0.29,0.115,o.yaw,o.col);
   for(const k of [-1,1]){ const p=at(-sw*k*0.8, 0.25*k); pushBox(p.u,1.13,p.v,0.05,0.27,0.06,o.yaw,o.col); }
   pushBox(o.u,1.58,o.v,0.1,0.12,0.11,o.yaw,[222,186,156]);
   pushBox(o.u,1.725,o.v,0.105,0.025,0.115,o.yaw,[58,44,36]);
+  if(o.scooter){
+    const dark=[24,32,41],lime=[174,218,40],z=o.v-(o.riding?0:0.35);
+    for(const x of [-0.45,0.45])for(let i=0;i<8;i++){
+      const a=i*PI/4;
+      pushBox(o.u+x+0.078*Math.cos(a),0.11+0.078*Math.sin(a),z,0.037,0.037,0.032,0,dark);
+    }
+    pushBox(o.u,0.15,z,0.41,0.042,0.08,0,lime);
+    pushBox(o.u+f.u*0.39,0.64,z,0.035,0.52,0.035,0,lime);
+    pushBox(o.u+f.u*0.39,1.16,z,0.035,0.035,0.27,0,dark);
+  }
 }
 /* что происходит на ближайшем переходе впереди: 'yield' — пешеход на твоей половине или идёт к ней,
    'far' — он на дальней половине и уходит, 'kerb' — стоит у бордюра и вот-вот шагнёт, null — пусто.
@@ -8971,7 +9288,7 @@ function noviceTick(){
   if(car.sel===(game.li===BAY_LEVEL?'R':'D') && game.noviceSteps.has('at_turn')) noviceStep('shift');
   if(driveGuide==='held' || ((input.back || game.brakeHold) && goalPoseOk())) noviceStep('brake');
 }
-function anLevelStart(via){
+function anLevelStart(via,topic){
   const p=anLevel(game.li); p.via=via; p.brake_start=!!opt.brakeStart;
   if(FREE_ORDER.includes(game.li)) p.replay=+progPassed(LEVELS[game.li].name);
   if(game.novice && !demo){
@@ -8983,6 +9300,7 @@ function anLevelStart(via){
   const handoff=anSource().browser_handoff; if(handoff) p.browser_handoff=handoff;
   if(level && level.def.examRoute) p.exam_mode=examTrain()?'train':'real';
   if(level && level.practice){ p.mode='practice'; p.variant=level.pvar ? level.pvar.id : null; }
+  if(pddIntent(topic) && game.li===topic.li && level.practice) p.pdd_source=topic.topic;
   track('level_start', p);
 }
 /* «с какого устройства и как ему» — один замер за сессию после 20 с езды: на старте регулятор
@@ -9302,7 +9620,7 @@ function buildRenderList(obs){
     if(o.kind==='car' && !o.style) carStyle(o, nCar++);
     /* sign и guide проходят целиком: сегментация копирует только базовые поля и потеряла
        бы pic и rows */
-    if(o.kind==='car'||o.kind==='cone'||o.kind==='sign'||o.kind==='light'||o.kind==='guide'||o.kind==='tram'||o.kind==='ped'){
+    if(o.kind==='pddProp'||o.kind==='pddRail'||o.kind==='car'||o.kind==='truck'||o.kind==='cone'||o.kind==='sign'||o.kind==='light'||o.kind==='guide'||o.kind==='tram'||o.kind==='ped'){
       out.push(o); continue; }
     /* 3,5 м, не 7: у длинного сегмента бордюра центр ближе к камере, чем колесо соседа перед
        ним, и бордюр рисовался поверх колеса */
@@ -9319,6 +9637,1061 @@ function buildRenderList(obs){
   }
   return out;
 }
+let pdd=null;
+const PDD_TRIAL=[{"id":"b11q15","title":"Билет № 11 · Вопрос 15","question":"Светофор мигает жёлтым. Перед тобой знак «Главная дорога». Ты едешь прямо, слева подъезжает трамвай, справа грузовик. Кого пропустишь?","answers":["Проеду первым","Только грузовик","Только трамвай","Обоих"],"answer":0,"why":"Мигающий жёлтый оставляет перекрёсток нерегулируемым. По знаку ты на главной. Оба водителя со второстепенной обязаны уступить.","rule":"ПДД 13.3, 13.9","scene":{"family":3,"task":"Мигает жёлтый. Проедь прямо через перекрёсток.","choices":["Главная у грузовика","Главная у меня"],"solution":1,"fail":"Ты на главной. Трамвай и грузовик подъезжают по второстепенным.","turn":"straight","lanes":1,"traffic":"waitingTruck","junction":true,"wait":false,"sign":"main","blink":true,"tram":"left","kind":"route","source":"11/15"}},{"id":"b12q15","title":"Билет № 12 · Вопрос 15","question":"Мигает жёлтый. Едешь прямо, а главная по табличке уходит направо. Оттуда легковая поворачивает налево, слева едет трамвай. Кому уступишь?","answers":["Обоим","Только трамваю","Только легковой","Никому"],"answer":2,"why":"При мигающем жёлтом смотри на знаки приоритета. Легковая тоже на главной и подходит справа. Трамвай со второстепенной ждёт.","rule":"ПДД 13.3, 13.9–13.11","scene":{"family":3,"task":"Мигает жёлтый. Проедь прямо, учитывая направление главной дороги.","choices":["Еду первым","Уступлю легковой"],"solution":1,"fail":"Вы оба на главной. Пропусти легковую справа, пока она поворачивает налево. Трамвай подождёт.","turn":"straight","lanes":1,"traffic":"leftFromRight","junction":true,"wait":true,"sign":"main","blink":true,"tram":"left","main":"right","kind":"route","source":"12/15"}}],PDD_TOPICS=[["Приоритет",[["b12q15","Мигающий жёлтый","12/15"],["b11q15","По главной прямо","11/15"],["give","Место уступки","1/5"],["b3q15","Трамваи на перекрёстке","3/15"],["b28q15","Разворот на главной","28/15"],["b18q14","Разворот на равных дорогах","18/14"],["b25q15","Левый поворот в потоке","25/15"]]],["Остановка и стоянка",[["curb","Короткая остановка","38/5"],["nearZebra","Машины у зебры","34/12"],["b22q12","Грузовик у парковки","22/12"],["b35q12","Две стороны улицы","35/12"],["b18q3","Ограничение по датам","18/3"],["b11q19","Уклон и бордюр","11/19"],["b36q12","Высадка у остановки","36/12"],["b14q12","Остановка на мосту","14/12"],["b22q5","Выезд на обочину","22/5"],["b31q12","Стоянка у поворота","31/12"]]],["Железнодорожный переезд",[["rail","Переезд без шлагбаума","27/16"],["dropRail","Остановка рядом с путями","29/12"],["gate","Закрытый переезд","24/16"]]],["Светофор и регулировщик",[["b38q13","Левый поворот и спецмашина","38/13"],["b27q13","Поворот у регулировщика","27/13"],["b36q13","Жест регулировщика","36/13"],["b34q13","Путь трамвая","34/13"],["b31q13","Стоп-линия перед поворотом","31/13"],["b6q13","Левый поворот через рельсы","6/13"],["b13q13","Маршрут трамвая","13/13"],["b18q13","Правый поворот на зелёный","18/13"],["b39q6","Направления у регулировщика","39/6"],["b37q6","Несколько пересечений","37/6"]]],["Поворот и разворот",[["yard","Выезд со двора","32/8"],["b10q8","Выезд с односторонней улицы","10/8"],["b33q9","Встречное направление","33/9"],["b8q9","Разворот у знака","8/9"],["b26q8","Манёвр из второго ряда","26/8"],["b20q9","Разворот через двор","20/9"],["b14q8","Въезд на одностороннюю улицу","14/8"],["b37q9","Подъехать назад за пассажиром","37/9"],["b8q8","Левый поворот по полосам","8/8"],["b28q9","Задний ход за знаком","28/9"],["b16q2","Выбор въезда во двор","16/2"],["b24q9","Два пути разворота","24/9"]]],["Полосы и обгон",[["b29q16","Грузовик опережает","29/16"],["b37q8","Перестроение в один ряд","37/8"],["b28q5","Велосипедная полоса","28/5"],["b5q11","Обгон на главной","5/11"],["b28q10","Крайняя левая для грузовика","28/10"],["b13q16","Выделенная полоса","13/16"],["b7q11","Опережение на подъёме","7/11"],["b30q10","Пустая многополосная дорога","30/10"],["b37q10","Грузовик ждёт поворота","37/10"],["b19q11","Опережение в городе","19/11"],["b27q11","Обгон на подъёме","27/11"],["b8q5","Реверсивная полоса","8/5"],["b40q10","Мотоцикл и мопед","40/10"]]],["Знаки и разметка",[["b24q4","Знак обязательного поворота","24/4"],["b8q3","Запрет левого поворота","8/3"],["b16q4","Мокрый асфальт","16/4"],["b13q4","Табличка с автомобилем","13/4"],["b36q4","Таблички для грузовика","36/4"],["b27q5","Число на покрытии","27/5"],["b21q17","Звуковой сигнал у границы города","21/17"],["b9q4","Тихоходный транспорт","9/4"],["b17q3","Начало действия знака","17/3"],["b5q1","Устройство дороги","5/1"],["b5q2","Узкая дорога на склоне","5/2"]]],["Скорость и дистанция",[["b25q10","Скорость за городом","25/10"],["b35q20","Время реакции","35/20"],["b39q10","Прицеп на автомагистрали","39/10"],["b5q10","Прицеп за городом","5/10"],["b38q10","Машина на буксире","38/10"],["b33q3","Ограничение для грузовика","33/3"],["b26q20","Дистанция в секундах","26/20"],["b20q19","Экстренное торможение","20/19"],["b39q20","Остановочный путь","39/20"]]],["Свет и сигналы",[["b29q17","Свет днём","29/17"],["b34q17","Въезд в тоннель","34/17"],["b31q17","Противотуманные фары днём","31/17"],["b15q17","Предупреждение за городом","15/17"],["b13q17","Задние фонари","13/17"],["b8q17","Освещённая улица ночью","8/17"],["b19q7","Выключение поворотника","19/7"],["b25q17","Сигнал в городе","25/17"],["b19q17","Буксируемый автомобиль","19/17"],["b13q7","Сигнал рукой","13/7"],["b23q17","Дневные ходовые огни","23/17"],["b20q17","Два противотуманных прибора","20/17"]]],["Теория и безопасность",[["b18q18","Наказание после лишения прав","18/18",1],["b18q17","Пассажиры в буксируемой машине","18/17",1],["b32q20","Первая помощь","32/20",1],["b16q18","Удержание на уклоне","16/18",1],["b36q18","Последствия ДТП","36/18",1],["b40q17","Пассажиры в буксире","40/17",1],["b20q1","Оформление столкновения","20/1",1],["b29q18","Износ шины","29/18",1],["b40q19","Посадка в припаркованную машину","40/19",1],["b5q20","Оценка расстояния","5/20",1],["b22q18","Автомобильное стекло","22/18",1],["b30q18","Отъезд с места ДТП","30/18",1],["b31q1","Категория А","31/1",1]]]],PDD_TRAIN=[["car","Легковая справа"],["main","Главная дорога"],["stop","Знак STOP"],["ped","Пешеход слева"],["scooter","Пешеход с самокатом"],["red","Красный сигнал"],["green","Зелёный сигнал"]],PDD_FIRST=["b11q15","b12q15","b38q13","yard","curb","nearZebra","dropRail","gate","rail","give"];
+let pddPack=null;
+function pddStraight(){
+  const b=cityWorld({stops:[],nodes:{X:{u:0,v:0}},roads:[
+    {a:[0,-95],b:'X',lanes:1,name:'Садовая'},{a:'X',b:[0,95],lanes:1,name:'Садовая'}]});
+  b.obs=b.obs.filter(o=>!['guide','bld'].includes(o.kind));
+  b.city.props=b.city.props.filter(o=>o.v>10 || o.v< -60);
+  return b;
+}
+function pddRails(b,u,v,gate){
+  const at=v+(gate?4:0);
+  for(let x=-8;x<8;x+=0.7)b.dec.push(stripe(x,at+0.76,0.14,2.4,'#645047',0));
+  for(const z of [at,at+1.52])b.dec.push(stripe(0,z,24,0.17,'#32383c',0));
+  b.obs.push({...post(u,v,2.3),kind:'pddRail',solid:false,gate});
+}
+function pddTrial(scene){
+  const lane=LANE_W/2,side=LANE_W+0.6,postV=-15;
+  const offset=pddProgress().attempts?.[pdd.lesson.id]&1?4:0;
+  let sedan,plate;
+  function world(){
+    const road=(a,b,tram=false)=>({a,b,lanes:1,tram,name:tram?'Лесная':'Садовая'});
+    const b=cityWorld({stops:[],nodes:{X:{u:0,v:0}},roads:[
+      road([0,-85],'X'),road('X',[0,125]),road([-75,0],'X',true),road('X',[75,0],true)
+    ]});
+    b.start={u:lane,v:-35,th:0};
+    b.dec=b.dec.filter(d=>d.fill!==MARK_COL||!d.polys?.some(p=>p.length===3));
+    b.obs=b.obs.filter(o=>o.kind!=='guide');
+    b.city.props=b.city.props.filter(o=>o.v>25||o.v< -55);
+    const tram=tramCar(-19-offset,-1.6,90,4+offset,2);
+    const prop=(model,u,v)=>({kind:'pddProp',model,u,v,w:1,l:0.25,h:3.4,yaw:0,solid:false});
+    b.obs.push(tram,sign('main',side,postV,PI),prop('blinker',side+2.35,-7.2));
+    const y=TRAM_HW+lane,start=15+offset;
+    if(scene.wait){
+      b.obs.push(prop('priority',side,postV));
+      const r=7.8,x=r-lane,arc=[];
+      for(let i=0;i<=24;i++){
+        const a=i*PI/48;
+        arc.push({u:x-r*Math.sin(a),v:y-r*(1-Math.cos(a))});
+      }
+      arc.push({u:-lane,v:-75});
+      sedan=actorCar(start,y,-90,[39,107,186],arc,3);
+      sedan.blink='L';
+      sedan.clearAt=start-x+PI*r/2+HALF_L;
+      b.obs.push(sedan);
+    }else{
+      b.obs.push({...actorCar(start,y,-90,[220,114,42],[{u:10,v:y}],2),kind:'truck',l:7.2,w:2.44,h:3.01});
+    }
+    return b;
+  }
+  function emit({model,u,v}){
+    const dark=[24,32,41],metal=[119,133,145];
+    if(model==='blinker'){
+      pushBox(u,1.5,v,0.055,1.5,0.055,0,metal);
+      pushBox(u,2.7,v,0.26,0.67,0.14,0,dark);
+      for(const i of [-1,0,1])pushBox(u,2.7+i*0.42,v-0.16,0.16,0.16,0.045,0,
+        !i&&Math.cos(game.t*TAU)>0?[255,192,32]:[56,65,75],0.35,!i?MO.emit:null);
+    }else if(model==='priority'){
+      if(!plate){
+        plate=document.createElement('canvas');
+        plate.width=plate.height=128;
+        const g=plate.getContext('2d');
+        g.fillStyle='white';g.fillRect(0,0,128,128);
+        g.lineWidth=6;g.strokeRect(4,4,120,120);
+        g.fillStyle='black';g.fillRect(16,60,96,8);g.fillRect(60,16,8,96);
+        g.beginPath();g.moveTo(64,112);g.arcTo(64,64,112,64,26);g.lineTo(112,64);
+        g.lineWidth=28;g.stroke();
+      }
+      const at=(x,y)=>({x:-u+x,y:0.85+y,z:v-0.1});
+      pushFace([at(0.5,0.5),at(-0.5,0.5),at(-0.5,-0.5),at(0.5,-0.5)],
+        {x:0,y:0.83,z:-0.55},[224,228,235],0.025,{img:plate});
+    }
+  }
+  const blocked=()=>sedan&&sedan.act.s<sedan.clearAt;
+  const left=()=>-8-bodyPos().v-HALF_L;
+  function pedal(){
+    const brake=car.vel*car.vel/(2*CAR.brake)+Math.max(1.65,car.vel*0.42);
+    return blocked()&&left()<=Math.max(brake,input.back?4.2:0)?'back':'fwd';
+  }
+  function guide(){
+    const gas=MOB?'Газ справа':'Газ ↑ / W',brake=MOB?'Тормоз слева':'Тормоз ↓ / S';
+    const key=pedal();
+    pddHint(key==='back'?(car.vel>0.05?brake+' · остановись до перекрёстка':'Держи тормоз, пока машина не проедет'):
+      gas+(blocked()?' · до перекрёстка '+pddMetres(left()):' · проезжай прямо'),key);
+  }
+  function fail(text){
+    pdd.reasonText=text;
+    pddFinish('route');
+  }
+  function move(dt){
+    if(pdd.result)return;
+    for(const o of level.actors){
+      const a=o.act;
+      a.s=Math.min(a.rt.len,a.s+dt*a.sp);
+      trafPose(a.rt,a.s,o);
+    }
+    if(sedan&&!blocked())sedan.blink=null;
+    level.vmax=5.05;
+    input.left=input.right=false;
+    stepCar(dt);
+    car.spin+=car.vel*dt/CAR.wheelR;
+    game.t+=dt;
+    if(game.hits||COL_ST.touch)return fail('Касание. Проверь зазор.');
+    if(blocked()){
+      if(left()<0){
+        pdd.hazard='Легковая справа ещё поворачивает';
+        return fail('Дай легковой справа завершить поворот.');
+      }
+      if(input.back&&!car.vel)pdd.waited=true;
+    }
+    if(bodyPos().v-HALF_L>TRAM_HW+LANE_W)pddFinish('safe');
+  }
+  function camera(){
+    const eye={x:-1.1,y:3.1,z:-27};
+    setCam(eye,{x:eye.x,y:2.55,z:eye.z+10},null,Math.atan(VP.h/VP.w*0.85)*360/PI);
+  }
+  return {world,emit,camera,move,guide,left,pedal,pilot:true};
+}
+function pddMetres(d){return (Math.floor(Math.max(0,d)*10)/10).toFixed(1).replace('.',',')+' м';}
+function pddHint(text,pedal){
+  if(pdd.cue===text)return;
+  pdd.cue=text;
+  $('pddCue').textContent=text;
+  if(MOB)for(const e of document.querySelectorAll('.tdrive [data-hold]'))e.classList.toggle('drive-cue',e.dataset.hold===pedal);
+}
+function pddBeacon({u,v}){
+  for(const d of [-1,1]){
+    pushBox(u,0.73,v+d*HALF_W,1.72,0.13,0.015,0,[27,94,219],0.08,MO.emit);
+    pushBox(u,1.58,v+d*0.32,0.21,0.13,0.31,0,d>0?[247,33,45]:[27,110,255],0.08,MO.emit);
+  }
+}
+function pddWorld(stage){
+  const b=cityWorld({stops:[],nodes:{X:{u:0,v:0}},roads:[
+    {a:[0,-65],b:'X',lanes:1,name:'Садовая'},
+    {a:'X',b:[0,80],lanes:1,name:'Садовая'},
+    {a:[-60,0],b:'X',lanes:1,name:'Лесная'},
+    {a:'X',b:[35,0],lanes:1,name:'Лесная'}
+  ]});
+  b.start={u:LANE_W/2,v:-21,th:0};
+  const main=stage==='b';
+  b.obs=b.obs.filter(o=>o.kind!=='guide' && o.kind!=='bld');
+  for(const side of [-1,1]){
+    for(let i=0;i<4;i++){
+      const house={kind:'bld',u:side*16,v:19+i*25,w:10,l:21,h:7+i*2,yaw:0,style:'brick',floors:3,shop:i===0,layer:'ends',col:[201,182,156]};
+      if(stage==='q') Object.assign(house,{style:'panel',h:14+i*2,shop:false,floors:5});
+      facPick(house);
+      if(stage!=='q' || side>0 || i>0) b.obs.push(house);
+    }
+    for(const v of [10,17,25,32,41]) b.city.props.push({kind:'prop',m:'tree-a',u:side*8,v,yaw:0,s:1,leaf:[98,148,62],solid:'tree'});
+  }
+  if(stage==='teaser'){
+    b.dec=b.dec.filter(d=>d.fill!==MARK_COL||!d.polys?.some(p=>p.length===3));
+    b.obs.push({kind:'pddProp',u:7.6,v:1.65,h:2,l:1,w:1,solid:false,yaw:0});
+    b.obs.push(pcar(-1.65,7,180,[194,43,33]),pcar(7.6,1.65,-90,[245,245,245]),trafficLight(4,-4.5,PI));
+    return b;
+  }
+  if(stage!=='q') b.obs.push(sign('deadRight',4.15,-10,PI));
+  if(main) b.obs.push(sign('main',4.15,-6,PI),sign('yield',5.8,4.15,PI/2));
+  const truck=actorCar(13.8,LANE_W/2,-90,stage==='q'?[59,131,187]:[240,117,22],[{u:-38,v:LANE_W/2}],2.35);
+  Object.assign(truck,{kind:'truck',l:7.2,w:2.44,h:3.01,flatbed:stage==='q'});
+  b.obs.push(truck);
+  b.city.rules=cityRuleMap(b.city,{signs:main?{X:{main:['Садовая']}}:{}});
+  const old=graphOvr;
+  graphOvr=b.city.graph;
+  try{
+    const me=rtPassages(actorPath(b.start.u,b.start.v,[{u:b.start.u,v:24}]))[0];
+    const other=rtPassages(truck.act.rt)[0];
+    b.city.crossing={me,other,yield:mustYield(b.city.rules.X,me,other)};
+  }finally{ graphOvr=old; }
+  return b;
+}
+let pddBook=null, pddOwner='', pddOrder=0;
+let pddVisit={returning:false,helped:false,completed:false};
+const PDD_OFFER='ticket';
+let pddViewed;
+function pddTags(id){
+  const row=PDD_ROWS.find(r=>r[0]===id);
+  return {via:'pdd',topic:'series',offer:PDD_OFFER,trial:PDD_TRIAL[0].id==='yard'?'classic':'priority',id,mode:id?(row?.[3]?'theory':'drive'):undefined};
+}
+function pddOpen(){
+  const book=pddProgress();
+  pddOrder=book.order || 0;
+  if(pddVisit.owner!==pddOwner)
+    pddVisit={owner:pddOwner,returning:!!Object.keys(book.last).length,helped:false,completed:false};
+  pddViewed=null;
+  if(book.queue)book.queue=book.queue.filter(id=>pddAvailable().includes(id));
+  if(book.finished&&book.cursor===book.finished&&pddAvailable().includes(book.finished)){
+    book.cursor=pddFollowing(book.finished)||'end';
+    book.total=pddAvailable().length;
+    book.trial=PDD_TRIAL[0].id;
+  }
+  delete book.finished;
+  if(!book.queue?.includes(book.cursor))delete book.queue;
+  track('pdd_open',{...pddTags(),returning:!!book.seen,access:entitled(PAYWALL.product)});
+  book.seen=true;
+  pddSave();
+}
+function pddAnswer(answer){
+  const book=pddProgress();
+  track('pdd_answer',{via:'pdd',answer,returning:pddVisit.returning,independent:!pddVisit.helped,repeat:!!book.first.q});
+  pddVisit.helped=true;
+  book.order=pddOrder;
+  pddRecord('q',answer);
+  pddComplete();
+}
+function pddComplete(){
+  if(!pddVisit.completed && pddNext()==='done' && pddProgress().last.ticket){
+    pddVisit.completed=true;
+    track('pdd_complete',{via:'pdd',access:!levelLocked(levelAt(31)),errors:pddErrors().length});
+  }
+}
+const PDD_RESULTS={ticket:['first','yield'],a:['cut','safe','touch'],b:['safe','touch','unsure'],q:['first','right','main']};
+function pddKey(){ return 'pz_pdd_1_'+(acct?'user_'+acct.id:'guest'); }
+function pddProgress(){
+  const key=pddKey();
+  if(pddOwner===key && pddBook) return pddBook;
+  pddOwner=key;
+  pddBook=pddRead(key);
+  return pddBook;
+}
+function pddRead(key){
+  const empty={version:1,first:{},last:{}};
+  try{
+    const raw=localStorage.getItem(key);
+    if(raw){
+      const data=JSON.parse(raw);
+      if(data?.version!==1 || !data.first || !data.last) throw Error();
+      const book={version:1,first:{},last:{},order:[0,1,2].includes(data.order)?data.order:0};
+      for(const [k,values] of Object.entries(PDD_RESULTS)){
+        if(data.first[k]===undefined && data.last[k]===undefined) continue;
+        if(!values.includes(data.first[k]) || !values.includes(data.last[k])) continue;
+        book.first[k]=data.first[k]; book.last[k]=data.last[k];
+      }
+      for(const name of ['passed','skipped','missed','solo','queue'])if(Array.isArray(data[name]))book[name]=PDD_ALL.filter(id=>data[name].includes(id));
+      if(book.passed?.includes(data.finished))book.finished=data.finished;
+      book.seen=data.seen===true||!!data.trial;
+      for(const name of ['answers','live']){
+        const values=data[name]??data.answers;
+        book[name]={};
+        for(const id of PDD_ALL)if([0,1].includes(values?.[id]))book[name][id]=values[id];
+      }
+      book.trial=data.trial;
+      book.skipped=book.skipped?.filter(id=>!book.passed?.includes(id)&&book.live[id]==null);
+      book.total=data.total;
+      book.attempts={};
+      for(const id of PDD_ALL)if(Number.isSafeInteger(data.attempts?.[id])&&data.attempts[id]>0)book.attempts[id]=data.attempts[id];
+      if(PDD_ALL.includes(data.cursor)||data.cursor==='end' && (data.trial===PDD_TRIAL[0].id||PDD_TRIAL.every(q=>book.passed?.includes(q.id))))book.cursor=data.cursor;
+      if(['ticket','a','b','q','done'].includes(data.round)) book.round=data.round;
+      return book;
+    }
+  }catch(e){ console.warn('[pdd] не удалось прочитать результат'); }
+  return empty;
+}
+function pddNext(book=pddProgress()){
+  const {last:r,round}=book;
+  if(round==='ticket' || (!r.ticket && (round || !r.a))) return 'ticket';
+  if(round==='a' || !r.a) return 'a';
+  if(round==='b' || !r.b) return 'b';
+  return round==='q' || !r.q?'q':'done';
+}
+function pddRecord(stage,result){
+  const book=pddProgress();
+  if(pddNext(book)===stage && (stage==='ticket' || book.last.ticket))
+    book.round={ticket:'a',a:'b',b:'q',q:'done'}[stage];
+  if(!book.first[stage]) book.first[stage]=result;
+  book.last[stage]=result;
+  pddSave();
+}
+function pddSave(){
+  try{ localStorage.setItem(pddKey(),JSON.stringify(pddBook)); }
+  catch(e){ console.warn('[pdd] результат остался в памяти'); }
+}
+function pddErrors(){
+  const r=pddProgress().last;
+  const correct={ticket:'yield',a:'safe',b:'safe',q:'right'};
+  return Object.keys(correct).filter(k=>r[k] && r[k]!==correct[k]);
+}
+function pddMap(){
+  const o=level.actors[0], u=o.u, v=bodyPos().v;
+  const x=120+LANE_W*3, y=84-LANE_W*3;
+  const tx=120+u*6, cy=84-v*6, left=Math.min(0,tx-34);
+  const main=!level.city.crossing.yield;
+  const road='#34495d', white='#f3f6fa';
+  const line=(d,c,dash='')=>'<path d="'+d+'" stroke="'+c+'" stroke-width="2.6" fill="none" stroke-dasharray="'+dash+'"/>';
+  const signs='<g transform="translate(158 148)"><rect x="-10" y="-10" width="20" height="20" rx="2" fill="#165cb6" stroke="white"/><path d="M-3 -7V7M-3 0H5" stroke="white" stroke-width="2.5"/><path d="M5 -4V4" stroke="#ff5747" stroke-width="4"/></g>'
+    +(main?'<path d="M158 106l12 12-12 12-12-12Z" fill="#ffc731" stroke="white" stroke-width="3"/><path d="M146 46h20l-10 18Z" fill="white" stroke="#f55" stroke-width="3"/>':'');
+  return '<svg class="pdd-map" data-v="'+v+'" data-u="'+u+'" viewBox="'+left+' 0 '+(240-left)+' 222" role="img" aria-label="Ты едешь снизу прямо. Грузовик движется справа налево.">'
+    +'<rect x="'+left+'" width="'+(240-left)+'" height="222" rx="14" fill="#173733"/><path fill="'+road+'" d="M100 0h40v64h100v40H140v118h-40V104H'+left+'V64H100Z"/>'
+    +'<path fill="none" stroke="#879b9d" stroke-width="2" d="M100 0v55q0 9-9 9H'+left+'M240 64h-91q-9 0-9-9V0M'+left+' 104H91q9 0 9 9v109m40 0V113q0-9 9-9h91"/>'
+    +'<path fill="none" stroke="#d0d5da" stroke-dasharray="7 6" d="M120 0V61m0 47V222M'+left+' 84H96m48 0H240"/>'
+    +'<rect x="'+(x-HALF_W*6)+'" y="'+(y-o.hw*6)+'" width="'+CAR.width*6+'" height="'+o.w*6+'" fill="#fff3" stroke="#ffe59e"/>'
+      +line('M'+x+' 210V'+cy,'#6ad5ff')+line('M203 '+y+'H'+tx,'#ffb25d')
+    +line('M'+x+' '+cy+'V15','#6ad5ff','5 4')+line('M'+tx+' '+y+'H'+(left+14),'#ffb25d','5 4')
+    +'<path fill="#6ad5ff" d="M125 16l5-9 5 9Z"/><path fill="#ffb25d" transform="translate('+left+')" d="M15 69l-9 5 9 5Z"/>'
+    +signs+'<g transform="translate('+x+' '+cy+')"><rect x="-5.5" y="-13" width="11" height="26" rx="3" fill="#48bafb" stroke="white"/><path d="M-4 -9H4V-4H-4ZM-4 5H4V8H-4Z" fill="#13314b"/></g>'
+    +'<g transform="translate('+tx+' '+y+')"><rect x="-21" y="-7" width="42" height="14" rx="2" fill="'+white+'"/><rect x="-17" y="-6" width="4" height="12" fill="#34495d"/><rect x="-8" y="-7" width="29" height="14" fill="#f59037"/><path d="M-4 -5v10M3 -5v10M10 -5v10M17 -5v10" stroke="#a95616"/></g>'
+    +'<g font-size="12" font-weight="600"><text x="146" y="205" fill="#9adfff">Ты ↑</text><text x="174" y="38" fill="#ffca94" text-anchor="middle">← Грузовик</text></g></svg>';
+}
+function pddButton(action,label,secondary=false){
+  return '<button data-act="pdd:'+action+'"'+(secondary?' class="ghost"':'')+'>'+label+'</button>';
+}
+function pddPanel(step,title,content,mode){
+  return menuHead(mode==='series'?'Ожившие билеты ПДД':'Кто проедет первым?').replace(' data-focus','')+'<div class="mbody pdd-body"><div class="pdd-grid">'
+    +(mode==='review'?'<div>'+pddMap()+'<div class="pdd-key">Линия — след, пунктир — прогноз</div></div>':'')
+    +'<div class="pdd-copy"><div class="pdd-step">'+step+'</div><h2>'+title+'</h2>'+content.replace('<button ','<button data-focus ')+'</div></div></div>';
+}
+function pddVerdict(ok,title){
+  return '<span class="pdd-'+(ok?'right':'wrong')+'">'+(ok?'✓ ':'✕ ')+title+'</span>';
+}
+function pddReview(){
+  if(pdd.lesson)return pddSeriesReview();
+  const main=!level.city.crossing.yield, touch=pdd.result==='touch', cut=pdd.result==='cut';
+  if(pdd.preview){
+    const first=pdd.preview==='first';
+    if(pdd.result==='fallback') return pddPanel('Билет № 9 · Вопрос 14','Показ недоступен',
+      '<p>Здесь дороги равнозначны. Уступи грузовику справа.</p>'+pddButton('solo','Проехать самому'),'review');
+    return pddPanel('Билет № 9 · Ваш ответ',pddVerdict(!first,first?'Грузовику пришлось бы тормозить':'Верно, сначала грузовик'),
+      '<p>Дороги равнозначны. Уступи грузовику справа по п. 13.11. Знак «Тупик» не даёт преимущества.</p>'
+      +pddButton('solo','Проехать самому')+pddButton('replay','Посмотреть ещё раз',true)
+      +(pddNext()==='done'?pddButton('result','К итогу',true):''),'review');
+  }
+  const step=main?'Заезд Б · тренировка':'Заезд А · по билету 9/14';
+  if(main && !touch && pdd.waited && !pdd.reason)
+    return pddPanel(step,'У кого было преимущество?','<p>Ты остановился. За осторожность штрафа нет.</p>'
+      +pddButton('mine','У меня')+pddButton('theirs','У грузовика',true),'review');
+  const title=touch?'Машины коснулись':cut?'Грузовику пришлось бы тормозить':main?'Ты на главной дороге':'Ты пропустил грузовик';
+  const why=touch?'По касанию нельзя судить, кто кому уступил. Оставь больше места и попробуй снова.'
+    :main?'Знак «Главная дорога» у тебя. Грузовик справа выезжает со второстепенной и уступает тебе по п. 13.9.'
+    :(cut?'Сбавь скорость до перекрёстка. ':'')+'Дороги равнозначны. «Тупик» не даёт преимущества. По п. 13.11 пропусти грузовик справа.';
+  const next=pddNext()==='done'?pddButton('result','К итогу',cut||touch):
+    main?pddButton('q','Проверить себя',cut||touch):pddButton('b','Проехать с другими знаками',cut||touch);
+  const retry=pddButton('retry','Повторить заезд',!cut&&!touch);
+  return pddPanel(step,title,'<p>'+why+'</p>'+(cut||touch?retry+next:next+retry),'review');
+}
+function pddQuiz(){
+  const options=[['first','Проеду первым.'],['main','Уступлю, грузовик на главной дороге.'],['right','Уступлю, грузовик справа.']];
+  return pddTicket(options.slice(pddOrder).concat(options.slice(0,pddOrder)));
+}
+function pddResult(){
+  const r=pddProgress().last, errors=pddErrors();
+  const why={main:'Здесь нет знаков приоритета. Обе дороги равнозначны. Уступи, потому что грузовик справа.',
+    first:'Ты слева от грузовика. На равнозначных дорогах пропусти того, кто справа.',
+    right:'Грузовик справа. На равнозначных дорогах ты уступаешь ему по п. 13.11.'};
+  const label={safe:'безопасно',cut:'помеха грузовику',touch:'касание',unsure:'безопасно, уточни приоритет'};
+  const names={ticket:'Билет 9',a:'Заезд А',b:'Заезд Б',q:'Билет 35'};
+  const retry=errors.map(k=>pddButton(k,names[k],true)).join('');
+  return pddPanel('Итог · 35/14',pddVerdict(r.q==='right',r.q==='right'?'Верно':r.q==='main'?'Уступить верно. Причина другая':'Сначала проедет грузовик'),
+    '<p>'+why[r.q]+'</p><div class="pdd-scores">Билет 9 · '+(r.ticket==='yield'?'уступил':r.ticket?'поехал первым':'нет ответа')
+    +'<br>Заезд А · '+label[r.a]+'<br>Заезд Б · '+label[r.b]+'<br>Билет 35 · '+(r.q==='right'?'верно':'повтори причину')+'</div>'
+    +'<div class="pdd-actions">'+pddButton('question','Вернуться к билетам')+(r.ticket?pddPracticeButton():pddButton('ticket','Ответить на билет 9'))+(retry?'<div class="pdd-fix">Исправить ошибки<div>'+retry+'</div></div>':'')
+    +pddButton('again','Вся тема заново',true)+'</div>');
+}
+function pddCanOffer(){
+  return pddNext()==='done' && !!pddProgress().last.ticket && (!levelLocked(levelAt(31)) || (premiumOn() && (!acct || canBuyPremium())));
+}
+function pddPracticeLink(){
+  if(menu.scr!=='pdd' || menu.tab!=='result' || payScreen || !pddCanOffer()) return null;
+  return ovCard.querySelector('[data-act="pdd:practice"]');
+}
+function pddPracticeButton(){
+  if(!pddCanOffer()) return '';
+  const locked=levelLocked(levelAt(31));
+  const cta=locked?'Премиум · '+PAY.price+' навсегда':'Открыть заезд № 31';
+  return '<div class="pdd-next">№ 31 · Косой перекрёсток<p>Определи, кому уступить на пересечении под углом.</p>'
+    +pddButton('practice',cta,locked)+'</div>';
+}
+function pddIntent(intent){
+  return intent?.via==='pdd' && intent.li===levelAt(31) && intent.mode==='practice' && ['result','card','series'].includes(intent.topic);
+}
+function pddReturn(intent,focus=true){
+  if(intent.topic==='series')return menuGo('pdd','series','main');
+  const result=intent.topic==='result' && pddNext()==='done';
+  menuGo('pdd',result?'result':null,'main');
+  if(focus){
+    const button=pddPracticeLink() || ovCard.querySelector('[data-focus]');
+    button?.focus({preventScroll:true});
+    button?.scrollIntoView({block:'nearest'});
+  }
+}
+function pddAfterLogin(intent){
+  if(!pddIntent(intent) || intent.guest!==true || !acct || intent.resumeOwner) return;
+  const guest=pddOwner==='pz_pdd_1_guest' ? pddBook : null;
+  const book=pddProgress();
+  const trial=guest || pddRead('pz_pdd_1_guest');
+  if(intent.topic==='series'){
+    const free=PDD_TRIAL.map(q=>q.id);
+    const merge=name=>[...new Set([...(book[name]||[]),...free.filter(id=>trial[name]?.includes(id))])];
+    book.seen=!!(book.seen||trial.seen);
+    for(const k of ['answers','live'])for(const id of free)if(trial[k]?.[id]!=null)(book[k]??={})[id]??=trial[k][id];
+    for(const name of ['passed','missed','solo'])book[name]=merge(name);
+    book.skipped=merge('skipped').filter(id=>!book.passed.includes(id)&&book.live?.[id]==null);
+    for(const id of free)if(trial.attempts?.[id]){
+      const counts=book.attempts??={};
+      counts[id]=Math.max(counts[id]||0,trial.attempts[id]);
+    }
+    if(!book.queue&&free.includes(trial.cursor)&&!book.passed.includes(trial.cursor))book.cursor=trial.cursor;
+    pddSave();
+    return;
+  }
+  for(const k of Object.keys(trial.last)){
+    if(book.first[k]) continue;
+    book.first[k]=trial.first[k];
+    book.last[k]=trial.last[k];
+    if(k==='q') book.order=trial.order;
+  }
+  if(Object.keys(trial.last).length){
+    if(!book.round && pddNext(trial)==='done' && book.last.ticket) book.round='done';
+    pddSave();
+  }
+}
+function pddPaid(){
+  return !!pddPack && acct?.id===premiumAccount && entitled(PAYWALL.product);
+}
+function pddItems(){
+  return pddPaid()?PDD_TRIAL.concat(pddPack.items,pddPack.extras):PDD_TRIAL;
+}
+const PDD_ROWS=PDD_TOPICS.flatMap(([,rows])=>rows);
+const PDD_IDS=PDD_FIRST.concat(PDD_ROWS.map(([id])=>id).filter(id=>!PDD_FIRST.includes(id)));
+const PDD_EXTRA=PDD_TRAIN.map(([id])=>id),PDD_ALL=PDD_IDS.concat(PDD_EXTRA);
+function pddValid(pack){
+  if(pack?.version!==3||typeof pack.course!=='function'||typeof pack.route!=='function'||typeof pack.positions!=='function'||!Array.isArray(pack.items)||!Array.isArray(pack.extras)
+    ||pack.items.length!==PDD_IDS.length-PDD_TRIAL.length||pack.extras.length!==PDD_EXTRA.length)return false;
+  return [...PDD_TRIAL,...pack.items,...pack.extras].every((q,i)=>{
+    if(!q||q.id!==PDD_ALL[i]||!q.question||!q.title||!q.rule||!q.why||!Array.isArray(q.answers)||q.answers.length<2||
+       !Number.isInteger(q.answer)||!q.answers[q.answer])return false;
+    if(PDD_ROWS.find(([id])=>q.id===id)?.[3])return !q.scene;
+    const s=q.scene;
+    return s?.kind==='route'?!!s.task&&!!s.fail&&Array.isArray(s.choices)&&s.choices.length>1&&!!s.choices[s.solution]:
+      ['yard','curb','rail','nearZebra','dropRail','cross','ped','stop','red','green'].includes(s?.kind)&&!!s.objects?.length;
+  });
+}
+function pddCurrent(){
+  const {cursor,passed=[]}=pddProgress(),items=pddItems();
+  if(cursor==='end' && (!entitled(PAYWALL.product)||pddProgress().total===PDD_IDS.length))return;
+  if(cursor && entitled(PAYWALL.product) && !pddPaid() && !items.some(q=>q.id===cursor))return;
+  return items.find(q=>q.id===cursor)||items.find(q=>PDD_IDS.includes(q.id)&&!passed.includes(q.id));
+}
+let pddShelf=null;
+function pddKeepShelf(){
+  const nav=ovCard.querySelector('.pdd-nav');
+  if(!nav||!nav.offsetHeight)return;
+  pddShelf={owner:pddKey(),top:nav.scrollTop,current:nav.querySelector('[aria-current]')?.dataset.act,
+    open:Array.from(nav.querySelectorAll('details'),d=>d.open)};
+}
+function pddRestoreShelf(nav){
+  if(!nav?.offsetHeight)return;
+  const active=nav.querySelector('[aria-current]');
+  if(pddShelf?.owner===pddKey()&&pddShelf.current===active?.dataset.act)nav.scrollTop=pddShelf.top;
+  else if(active)nav.scrollTop=active.offsetTop-nav.clientHeight/2;
+}
+function pddIndex(q,html,blind=false){
+  const {passed=[],skipped=[],live:answers={},missed=[]}=pddProgress(),owner=entitled(PAYWALL.product);
+  const hidden=blind&&!pddSelected.wasMissed?q.id:null;
+  const links=[...PDD_TOPICS,['Дополнительные заезды',PDD_TRAIN]].map(([title,rows],i)=>{
+    const current=!!q&&pddShelf?.owner===pddKey()&&pddShelf.open[i]||rows.some(([id])=>id===q?.id || q&&!owner&&PDD_TRIAL.some(t=>t.id===id));
+    const buttons=rows.map(([id,label,number,theory])=>{
+      const locked=!owner&&!PDD_TRIAL.some(t=>t.id===id);
+      const state=locked?ICON_LOCK:id!==hidden&&missed.includes(id)?'<small style="color:#ffb480">Повторить</small>':passed.includes(id)?'<b aria-label="Пройдено">✓</b>':answers[id]!=null?'<small>Отвечен</small>':skipped.includes(id)?'<small>Пропущен</small>':'';
+      return '<button data-act="pdd:jump:'+id+'"'+(id===q?.id?' aria-current="true"':'')+(locked?' data-locked':'')+'>'
+        +'<span>'+esc(label)+(number?'<small>'+esc(number)+(theory?' · Без заезда':'')+'</small>':'')+'</span>'+state+'</button>';
+    }).join('');
+    return '<details'+(rows===PDD_TRAIN?' class="training"':'')+(current?' open':'')+'><summary>'+esc(title)+'<small>'+rows.filter(([id])=>passed.includes(id)).length+' / '+rows.length+'</small></summary>'+buttons+'</details>';
+  }).join('');
+  return '<div class="pdd-shelf"><nav class="pdd-nav" aria-label="Темы ПДД"><header>Темы ПДД'
+    +'<button data-act="pdd:close" aria-label="Закрыть темы">×</button></header>'+pddMistakes(hidden)+links
+    +'<button class="pdd-extra" data-act="pdd:priority">Кто проедет первым?<small>Бонус</small></button></nav>'
+    +'<button class="pdd-shade" data-act="pdd:dismiss" aria-label="Вернуться к билету"></button>'
+    +'<div class="pdd-page">'+html.replace('</h1>','</h1><button class="pdd-topics" data-act="pdd:topics" aria-expanded="false">☰ Темы</button>')+'</div></div>';
+}
+function pddFit(){
+  const ticket=ovCard.querySelector('.ticket.series');
+  if(!ticket||ticket.id==='pddEnd')return;
+  const side=ticket.querySelector('.paper>div:first-child'),content=side.nextElementSibling;
+  const explanation=content.classList.contains('explain');
+  const label=ticket.querySelector(explanation?'.paper p':'h2');
+  if(ticket.classList.contains('tight')){
+    ticket.classList.remove('tight');
+    if(explanation)content.lastElementChild.before(label);
+    else content.prepend(label);
+  }
+  if(innerHeight<=400&&ticket.getBoundingClientRect().bottom>innerHeight-2){
+    ticket.classList.add('tight');
+    side.append(label);
+  }
+}
+function pddTopics(open){
+  const nav=ovCard.querySelector('.pdd-nav'),button=ovCard.querySelector('.pdd-topics');
+  if(!nav)return;
+  if(!open){pddKeepShelf();premiumOpenSeq++;}
+  nav.classList.toggle('shown',open);
+  ovCard.querySelector('.pdd-page').inert=open;
+  button.setAttribute('aria-expanded',open);
+  if(open)pddRestoreShelf(nav);
+  (open?nav.querySelector('[aria-current]')||nav.querySelector('summary'):button).focus({preventScroll:true});
+}
+window.addEventListener('resize',()=>{
+  pddFit();
+  if(ovCard.querySelector('.pdd-nav.shown') && !ovCard.querySelector('.pdd-topics').offsetWidth)pddTopics(false);
+});
+function pddAvailable(){
+  return entitled(PAYWALL.product)?PDD_IDS:PDD_TRIAL.map(q=>q.id);
+}
+function pddRoundStats(){
+  const {live={},passed=[],solo=[],skipped=[]}=pddProgress(),ids=pddAvailable();
+  const count=f=>ids.filter(f).length;
+  const rides=ids.filter(id=>passed.includes(id)&&!PDD_ROWS.find(r=>r[0]===id)?.[3]);
+  return {answers:count(id=>live[id]!=null),correct:count(id=>live[id]),drives:rides.length,
+    solo:rides.filter(id=>solo.includes(id)).length,skipped:count(id=>skipped.includes(id))};
+}
+function pddMissed(){
+  const {missed=[]}=pddProgress();
+  return pddAvailable().filter(id=>missed.includes(id));
+}
+function pddMistakes(hidden){
+  const n=pddMissed().filter(id=>id!==hidden).length;
+  return n?pddButton('mistakes','Повторить ошибки · '+n,true):'';
+}
+function pddFollowing(id){
+  const {queue,passed=[]}=pddProgress();
+  if(queue?.includes(id))return queue[queue.indexOf(id)+1];
+  const ids=PDD_EXTRA.includes(id)?PDD_EXTRA:pddAvailable();
+  return ids.slice(ids.indexOf(id)+1).find(next=>!passed.includes(next));
+}
+function pddEnd(){
+  const {passed=[],cursor}=pddProgress(),owner=entitled(PAYWALL.product);
+  if(owner&&!pddPaid()&&cursor!=='end')return pddPanel('Премиум','Открываем билет',
+    '<div class="pdd-actions">'+pddButton('more','Повторить загрузку',true)+'</div>','series');
+  const ids=pddAvailable(),remaining=ids.filter(id=>!passed.includes(id)).length;
+  const sell=premiumOn() && (!acct || canBuyPremium());
+  const stats=pddRoundStats(),miss=pddMissed().length;
+  const retry=remaining?'resume':'repeat',label=remaining?owner?'Продолжить практику':'Попробовать бесплатно':'Пройти заново';
+  const review=miss&&stats.answers>0;
+  const price=PAY.price+' навсегда',demo=location.hostname==='127.0.0.1'&&!window.ysdk;
+  const offer=!owner&&sell?pddButton('more','Открыть за '+price,!!(review||remaining)):'';
+  const teaser=!owner&&!review&&!remaining;
+  const title=teaser?'Оба заезда пройдены':review?'Вопросы для повтора':owner?'Пройдено '+(ids.length-remaining)+' из 100':
+    !stats.answers?'Попробуй первый заезд':stats.drives?'Остался один заезд':'Попробуй за рулём';
+  const note=review?'Ошибок в билетах · '+miss:!owner&&!stats.answers?'Выбери ответ и проедь перекрёсток из салона.':
+    'Верно с первого раза · '+stats.correct+' из '+stats.answers+'<br>Успешных заездов · '+stats.drives+' из '+(owner?87:2);
+  const primary=review?pddButton('mistakes','Проехать без подсказок'):teaser?offer:'';
+  const again=pddButton(retry,label,!!primary);
+  const example=review?pddMissed()[0]:pddFollowing();
+  const preview=teaser?'<canvas width="840" height="468" data-preview aria-label="На зелёный навстречу едет машина, справа подъезжает ДПС"></canvas>':owner?'':'<canvas width="1080" height="402" data-example="'+example+'" aria-label="Перекрёсток из билета"></canvas>';
+  const content=teaser?'<h2>Поворачиваешь налево. Кого пропустишь?</h2><p>Зелёный. Справа ДПС с сиреной.</p>':
+    '<p>'+note+'</p>';
+  const terms=!owner&&!sell&&demo?'<p>'+price+' · Оплата отключена</p>':'';
+  return '<section class="ticket series" id="pddEnd">'+menuHead(title).replace(' data-focus','')+
+    preview+'<div>'+content+
+    (teaser?'<p>Ещё 98 вопросов · 85 заездов</p>':'')+
+    (primary+again+(!teaser?offer:'')).replace('<button ','<button data-focus ')+terms+'</div></section>';
+}
+function pddFeedback(q,n){
+  if(pddSelected.solo)return '<div class="explain"><div role="status">Твой выбор<br><strong>'+esc(q.answers[n])+'</strong></div>'
+    +'<p>'+esc(q.scene.task||'Проверь решение за рулём.')+'</p>'
+    +'<button data-act="pdd:wheel" data-focus>За руль</button></div>';
+  const row=(right,i,label)=>'<div class="pdd-mark pdd-'+(right?'right':'wrong')+'"><b aria-hidden="true">'
+    +(right?'✓':'✕')+'</b><div><small>'+label+'</small>'+esc(q.answers[i])+'</div></div>';
+  const ok=n===q.answer;
+  return '<div class="explain"><div role="status">'+(ok?'':row(false,n,'Твой ответ · ошибка'))
+    +row(true,q.answer,ok?'Верно':'Правильный ответ')+'</div><p>'+esc(q.why)+' <span>'+esc(q.rule)+'</span></p>'
+    +(q.scene?'<button data-act="pdd:wheel" data-focus>Проехать из салона</button>':'<button data-act="pdd:question" data-focus>Ответить ещё раз</button>')+'</div>';
+}
+function pddSeries(tab){
+  const q=pddCurrent();
+  if(!q){pddViewed=null;return pddIndex(null,pddEnd());}
+  if(tab==='series'&&pddViewed!==q.id)track('pdd_view',pddTags(pddViewed=q.id));
+  const solution=tab==='solution' && pddSelected?.q===q;
+  const extra=PDD_EXTRA.includes(q.id),ids=extra?PDD_EXTRA:pddAvailable();
+  const title=esc(q.title)+' <small>'+(ids.indexOf(q.id)+1)+' из '+ids.length+'</small>';
+  const hint=!q.scene?'Теория и безопасность · Без заезда':solution?
+    q.partial?'Часть ситуации. '+esc(q.partial):pddSelected.solo?'Без подсказок':['b11q15','b12q15','b38q13'].includes(q.id)?'Руль поворачивается сам':q.scene.kind==='route'?'Выбери манёвр и управляй педалями':MOB?'Управляй газом и тормозом на экране':'Газ ↑ или W · тормоз ↓ или S':q.id==='b12q15'?'Что изменилось на перекрёстке?':'Выбери ответ, затем садись за руль';
+  const picture=q.scene?'<canvas width="1080" height="402" role="img" aria-label="'+esc(q.question)+'"></canvas>':
+    '<div class="pdd-theory"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" aria-hidden="true"><path d="M32 5 54 13V31Q54 47 32 59Q10 47 10 31V13Z"/><path d="m20 31 8 8 16-17"/></svg><strong>'+esc(PDD_ROWS.find(r=>r[0]===q.id)[1])+'</strong></div>';
+  const content=solution?pddFeedback(q,pddSelected.n)
+    :'<div class="choices"><h2>'+esc(q.question)+'</h2>'
+    +q.answers.map((s,n)=>'<button '+(n?'':'data-focus ')+'data-act="pdd:select:'+n+'"><b>'+(n+1)+'</b>'+esc(s)+'</button>').join('')+'</div>';
+  return pddIndex(q,'<section class="ticket series">'+menuHead(title).replace(' data-focus','')
+    +'<div class="paper"><div>'+picture
+    +'<div class="pdd-step">'+hint+'</div></div>'+content+'</div>'
+    +'<div class="pdd-tools">'+(solution&&q.scene?pddSelected.solo?'<button class="ghost" data-act="pdd:reveal">Разбор</button>':'<button class="linkbtn" data-act="pdd:question">К вопросу</button>':'')
+    +'<button class="ghost" data-act="pdd:skip">'+(!solution?'Пропустить':pddFollowing(q.id)?'Следующий вопрос':'К итогам')+' →</button></div></section>',solution&&pddSelected.solo);
+}
+let pddSelected=null;
+function pddSuccess(r){return ['safe','zone','rail'].includes(r);}
+function pddMark(id,ok){
+  const book=pddProgress(),missed=book.missed??=[];
+  if(ok)book.missed=missed.filter(k=>k!==id);
+  else if(!missed.includes(id))missed.push(id);
+}
+function pddPass(id){
+  const book=pddProgress(),passed=book.passed??=[];
+  if(!passed.includes(id))passed.push(id);
+  book.finished=id;
+  book.skipped=(book.skipped||[]).filter(k=>k!==id);
+  pddSave();
+}
+function pddSeriesReview(){
+  const {lesson:q,result:r,engine}=pdd;
+  const ok=pddSuccess(r);
+  const fail={boundary:'Не та граница остановки',early:'Не уступил дорогу',line:'Пересёк разметку',close:'Слишком близко',cut:'Создал помеху',touch:'Касание',late:'Проехал зону высадки',ped:'Пешеход ещё на переходе',red:'Заехал за линию на красный',missed:'Нужна полная остановка'};
+  const d=q.scene.kind==='rail'?'До '+(q.scene.min===5?'шлагбаума':'рельса')+' '+pddMetres(engine.left())+'. ':'';
+  const right=pddSelected?.n===q.answer;
+  const success={b11q15:'Ты проехал первым',b12q15:'Ты пропустил машину справа',b38q13:'Ты пропустил обе машины'};
+  const caption=pdd.zoneDetail?pdd.reasonText:ok?(!right?'Заезд пройден. В ответе ошибка':success[q.id]||'Заезд пройден'):
+    pdd.hazard||fail[r]||pdd.reasonText||'Ошибка манёвра';
+  const details=pdd.details?'<article>'+(right?'':pddVerdict(false,esc(q.answers[pddSelected.n]))+'<br>')+
+    pddVerdict(true,esc(q.answers[q.answer]))+'<p>'+esc(d+(pdd.zoneDetail||pdd.reasonText||!ok&&q.scene.fail||''))+'</p>'+
+    '<p>'+esc(q.rule+' '+q.why)+'</p>'+(ok?pddButton('retry','Повторить заезд',true):'')+'</article>':'';
+  return '<section id="pddFrame"><div><h2>'+pddVerdict(ok,'')+esc(caption)+'</h2>'+
+    '<button class="linkbtn" data-act="pdd:details" aria-expanded="'+!!pdd.details+'">'+(pdd.details?'Свернуть':'Подробнее')+'</button>'+
+    '<button class="linkbtn" data-act="pdd:question">К вопросу</button></div>'+
+    (ok?pddButton('advance',pddFollowing(q.id)?'Следующий вопрос':'К итогам'):pddButton('retry','Попробовать ещё раз')).replace('<button ','<button data-focus ')+details+'</section>';
+}
+function pddGo(id){
+  const book=pddProgress();
+  premiumOpenSeq++;
+  delete book.finished;
+  book.cursor=id;
+  if(!book.queue?.includes(id))delete book.queue;
+  book.total=pddAvailable().length;
+  book.trial=PDD_TRIAL[0].id;
+  pddSelected=null;
+  pddSave();
+  menuGo('pdd','series','main');
+}
+function pddNavNote(id,text){
+  const button=ovCard.querySelector('[data-act="pdd:jump:'+id+'"]');
+  if(!button)return;
+  ovCard.querySelector('.pdd-note')?.remove();
+  button.insertAdjacentHTML('afterend','<div class="pdd-note" role="status">'+esc(text)+'</div>');
+  button.nextElementSibling.scrollIntoView({block:'nearest'});
+}
+function pddMore(id){
+  if(payScreen || menu.scr!=='pdd' || !['series','solution'].includes(menu.tab))return;
+  if(id && !PDD_ALL.includes(id))return;
+  if(id && pddItems().some(q=>q.id===id))return pddGo(id);
+  if(id&&!entitled(PAYWALL.product))track('pdd_locked',pddTags(id));
+  const intent=payIntent(levelAt(31),'pdd','practice',null,{topic:'series',qid:id});
+  if(!entitled(PAYWALL.product)){
+    if(premiumOn() && (!acct || canBuyPremium()))paywallShow(intent.li,'pdd','practice',null,false,intent);
+    else pddNavNote(id,'Доступно с Премиумом на сайте. Здесь оплата выключена.');
+    return;
+  }
+  if(PREMIUM_META[intent.li] && paySite() && !pddPack){
+    if(id)pddNavNote(id,'Загружаем заезд…');
+    const request=++premiumOpenSeq;
+    openPremiumLevel(intent.li,'pdd','practice',request,intent).then(()=>{
+      if(request===premiumOpenSeq && !pddPaid() && id)pddNavNote(id,'Не удалось загрузить. Нажми ещё раз.');
+    });
+  }
+}
+function pddSeriesAction(a){
+  const book=pddProgress(),q=pddCurrent();
+  if(a==='topics'||a==='close'||a==='dismiss')return pddTopics(a==='topics');
+  if(a.startsWith('jump:')){delete book.queue;pddSave();return pddMore(a.slice(5));}
+  if(a==='mistakes'){
+    const ids=pddMissed();
+    if(ids.length){book.queue=ids;return pddMore(ids[0]);}
+    return;
+  }
+  if(a==='priority')return menuGo('pdd',null,'main');
+  if(a==='more'&&!q)return pddMore(entitled(PAYWALL.product)?(PDD_ALL.includes(book.cursor)?book.cursor:undefined):'b38q13');
+  if(a==='repeat'||a==='resume'){
+    delete book.queue;
+    if(a==='repeat'){
+      const ids=pddAvailable();
+      for(const key of ['passed','skipped','solo'])book[key]=(book[key]||[]).filter(id=>!ids.includes(id));
+      for(const id of ids)delete book.live?.[id];
+    }
+    return pddMore(pddFollowing());
+  }
+  if(a.startsWith('select:')){
+    const n=+a.slice(7);
+    if(menu.tab!=='series'||!q?.answers[n])return;
+    delete book.finished;
+    book.cursor=q.id;
+    const answers=book.answers??={},first=answers[q.id]==null;
+    answers[q.id]??=+(n===q.answer);
+    (book.live??={})[q.id]??=+(n===q.answer);
+    book.skipped=(book.skipped||[]).filter(id=>id!==q.id);
+    pddSelected={q,n,wasMissed:book.missed?.includes(q.id),solo:!!q.scene&&(!!book.queue||!first||q!==PDD_TRIAL[0]&&!!q.scene.choices)};
+    if(!q.scene||n!==q.answer)pddMark(q.id,n===q.answer);
+    if(q.scene)pddSave();
+    if(!q.scene){
+      const counts=book.attempts??={};
+      counts[q.id]=(counts[q.id]||0)+1;
+      if(n===q.answer)pddPass(q.id);
+      else pddSave();
+    }
+    track('pdd_choice',{...pddTags(q.id),correct:n===q.answer,first});
+    return menuGo('pdd','solution','main');
+  }
+  if(a==='reveal'&&menu.tab==='solution'&&q&&pddSelected?.q===q){
+    pddSelected.solo=false;
+    return menuGo('pdd','solution','main');
+  }
+  if(a==='wheel'){
+    if(menu.tab==='solution' && q?.scene && pddSelected?.q===q){
+      const rect=ovCard.querySelector('.series canvas')?.getBoundingClientRect();
+      pddStart('series');
+      if(pdd.engine.pilot)pddZoom(rect);
+    }
+    return;
+  }
+  if(q && (a==='advance'||a==='skip')){
+    const passed=book.passed??=[],skipped=book.skipped??=[];
+    if(a==='advance'){
+      if(pdd?.lesson!==q||!pddSuccess(pdd.result))return;
+    }else{
+      if(!['series','solution'].includes(menu.tab))return;
+      if(!passed.includes(q.id)){
+        if(book.live?.[q.id]==null&&!skipped.includes(q.id))skipped.push(q.id);
+        track('pdd_skip',{...pddTags(q.id),answered:menu.tab==='solution'});
+      }
+    }
+    const next=pddFollowing(q.id);
+    if(next && !pddItems().some(t=>t.id===next)){
+      pddGo(next);
+      return pddMore(next);
+    }
+    return pddGo(next||'end');
+  }
+  pddSelected=null;
+  menuGo('pdd','series','main');
+}
+function pddHTML(tab){
+  if(tab==='series'||tab==='solution')return pddSeries(tab);
+  if(tab==='review' && pdd?.result) return pddReview();
+  const next=pddNext();
+  if(tab==='q' && (next==='q' || next==='done')) return pddQuiz();
+  if(tab==='result' && next==='done') return pddResult();
+  if(tab==='ticket' || next==='ticket') return pddTicket();
+  const error=next==='done' && pddErrors()[0];
+  const retry={a:'Повторить заезд А',b:'Повторить заезд Б',ticket:'Повторить билет 9',q:'Ответить ещё раз'};
+  const label={a:'Проехать самому · А',b:'Продолжить · заезд Б',q:'Проверить себя',done:'Проверить себя'};
+  const action=next==='done'?'q':next;
+  return pddPanel('Ожившие билеты ПДД','Кто проедет первым?',
+    '<div class="pdd-actions">'+(error?pddButton(error,retry[error]):'')
+    +(action!==error?pddButton(action,label[next],!!error):'')
+    +(next==='done'?pddButton('result','Мой итог',true):'')+pddButton('again','С начала',true)+'</div>');
+}
+function pddTicket(quiz){
+  const options=quiz || [['first','Проеду перекрёсток первым.'],['yield','Уступлю дорогу грузовику.']];
+  const desc='Справа к перекрёстку подъезжает грузовик. '+(quiz?'Обе дороги асфальтированы. Знаков нет.':'Перед вами знак «Тупик».');
+  return '<section class="ticket">'+menuHead('Билет № '+(quiz?'35':'9')+' · Вопрос 14').replace(' data-focus','')
+    +'<div class="paper"><canvas width="1080" height="402" role="img" aria-label="'+desc+'"></canvas>'
+    +'<div class="choices"><h2>Вы продолжаете движение прямо. Как поступите?</h2>'
+    +options.map(([id,label],i)=>'<button '+(i?'':'data-focus ')+'data-act="pdd:'+(quiz?'answer:':'pick:')+id+'"><b>'+(i+1)+'</b>'+label+'</button>').join('')
+    +'</div></div></section>';
+}
+function pddCamera(){
+  if(pdd?.stage==='teaser')return setCam({x:-2,y:2.55,z:-14},{x:-2,y:1.55,z:0},null,38);
+  if(pdd?.engine?.camera)return pdd.engine.camera();
+  const c=bodyPos(), eye={x:-c.u,y:1.7,z:c.v+1.35};
+  if(pdd?.lesson?.scene.kind==='yard')Object.assign(eye,{x:-3.4,y:2.5,z:eye.z+13});
+  setCam(eye,{x:eye.x,y:1.47,z:eye.z+10},null,Math.atan(VP.h/VP.w*(pdd?.lesson?({cross:0.91,yard:0.96,give:0.64,route:0.82}[pdd.lesson.scene.kind]||0.48):0.9))*360/PI);
+}
+function pddPhoto(photo){
+  const saved={ctx,W,H,pxScale,qLevel,cam:{...cam},vp:{...VP}};
+  try{
+    pddSetup(photo.hasAttribute('data-preview')?'teaser':photo.closest('.series')?'series':menu.tab==='q'?'q':'a',photo.dataset.example);
+    ctx=photo.getContext('2d'); pxScale=1; qLevel=1;
+    /* При VP.w !== W движок выбирает упрощённые материалы для зеркал. */
+    W=photo.width; H=photo.height;
+    setVP(0,0,W,H);
+    if(pdd.engine?.diagram?.()||pdd.lesson&&pddPaid()&&pddPack.positions(pdd.lesson.id)){
+      photo.classList.add('diagram');
+      return;
+    }
+    pddCamera();
+    drawSceneInto({noSelf:true,maxD:100});
+    pdd.engine?.draw?.();
+  }catch(e){
+    console.warn('[pdd] недоступен вид перекрёстка',e.name);
+    photo.replaceWith(document.createTextNode(photo.getAttribute('aria-label')));
+  }finally{
+    ctx=saved.ctx; W=saved.W; H=saved.H; pxScale=saved.pxScale; qLevel=saved.qLevel;
+    Object.assign(cam,saved.cam);Object.assign(VP,saved.vp);
+    pddLeave();
+  }
+}
+function pddRelease(){
+  pdd?.zoom?.cancel();
+  if(pdd){ pdd.cue=null; driveCue(''); }
+  releaseControls();
+}
+function pddSetup(stage,example){
+  pddRelease();
+  const saved=pdd?.saved || {level,game:{...game},car:{...car},opt:{...opt},tut,driveGuide,driveIntro,driveSteps,exam,attempt,trails,curPhase};
+  pdd={stage,saved,started:false,still:0,waited:false};
+  qSceneChange();
+  game.novice=game.done=false;
+  driveGuide=''; driveIntro=false; tut=exam=null;
+  if(stage==='series'){
+    pdd.lesson=PDD_TRIAL.find(q=>q.id===example)||pddCurrent();
+    const scene=pdd.lesson.scene;
+    pdd.engine=PDD_TRIAL.includes(pdd.lesson)?pddTrial(scene):scene.kind==='route'?pddPack.route(scene):pddPack.course(scene);
+  }
+  if(stage==='teaser')pdd.engine={world:()=>pddWorld(stage),emit:pddBeacon};
+  prepareScene({name:pdd.lesson?.title||'Кто проедет первым?'},pdd.engine?pdd.engine.world():pddWorld(stage),false);
+  restart();
+  car.sel='D'; car.gear=1;
+  Object.assign(opt,{camMode:CAM_FP,fpFov:62,fpPitch:rad(1),mirrors:['lane','pass','reverse','yard'].includes(pdd.lesson?.scene.turn)||['tow','trailer'].includes(pdd.lesson?.scene.vehicle),refs:0,guides:false,marks:false,trails:false});
+}
+document.getElementById('pddDrive').onclick=()=>pddAction('solo');
+function pddControls(scene){
+  const box=$('pddChoices');
+  box.replaceChildren();
+  box.classList.toggle('selecting',!!scene?.choices);
+  if(!scene?.choices)return;
+  function option(label,action){
+    const button=document.createElement('button');
+    button.textContent=label;
+    button.onclick=()=>{if(pdd&&!paused&&!pdd.result)action();};
+    box.append(button);
+  }
+  scene.choices.forEach((s,n)=>option(s,()=>{
+    if(pdd.choice!=null)return;
+    releaseControls();
+    pdd.choice=n;
+    box.replaceChildren();
+    box.classList.remove('selecting');
+    pdd.engine.choose(n);
+    if(scene.toggle)option(scene.toggle,()=>{if(pdd.engine.toggle())box.replaceChildren();});
+    pddGuide();
+  }));
+}
+function pddStart(stage,preview=null){
+  if(stage==='series' && !pddCurrent()?.scene)return menuGo('pdd','series','main');
+  pddSetup(stage);
+  pdd.preview=preview;
+  pdd.solo=!!pdd.lesson&&pddSelected?.q===pdd.lesson&&pddSelected.solo;
+  pddControls(pdd.engine?.pilot?null:pdd.lesson?.scene);
+  if(!preview) track('pdd_drive_open',{via:'pdd',stage,...(pdd.lesson&&pddTags(pdd.lesson.id))});
+  document.body.classList.toggle('pdd-preview',!!preview);
+  $('pddCue').classList.toggle('compact',!!opt.mirrors);
+  document.body.classList.add('pdd-driving');
+  if(preview) $('pddCue').textContent='Твой ответ · '+(preview==='first'?'Еду первым':'Уступаю грузовику');
+  hideOv();
+  if(preview && !MOB) $('pddDrive').focus({preventScroll:true});
+  if(AN_DEBUG) console.info('[pdd] заезд',stage,preview);
+}
+function pddLeave(){
+  if(!pdd) return;
+  pddRelease();
+  const s=pdd.saved;
+  pddControls();
+  pdd=null;
+  qSceneChange();
+  level=s.level;
+  Object.assign(game,s.game); Object.assign(car,s.car); Object.assign(opt,s.opt);
+  syncBlinkDom(); syncHandDom();
+  document.body.classList.toggle('parked',game.parked);
+  ({tut,driveGuide,driveIntro,driveSteps,exam,attempt,trails,curPhase}=s);
+  RAMP_ON=!!level.ramps.length;
+  bldGridBuild(); propGridBuild(); camSm=null;
+  document.body.classList.remove('pdd-driving','pdd-preview');
+  if(AN_DEBUG) console.info('[pdd] выход');
+}
+function pddPause(){
+  if(!pdd || paused) return;
+  menuGo('pause');
+}
+function pddConflict(yieldToTruck,enter,clear,front,rear){
+  return yieldToTruck && enter<rear && front<clear;
+}
+function pddFinish(result){
+  pdd.result=result;
+  pddVisit.helped=true;
+  if(pdd.preview){
+    track('pdd_preview',{via:'pdd',outcome:result==='fallback'?'fallback':'complete'});
+    menuGo('pdd','review','main');
+    return;
+  }
+  const id=pdd.lesson?.id,book=pddProgress();
+  const repeat=id?!!book.attempts?.[id]:!!book.first[pdd.stage];
+  if(id){
+    const counts=book.attempts??={};
+    counts[id]=(counts[id]||0)+1;
+    if(pddSuccess(result)){
+      if(pdd.solo&&pddSelected.n===pdd.lesson.answer){
+        pddMark(id,true);
+        const solo=book.solo??=[];
+        if(!solo.includes(id))solo.push(id);
+      }
+      pddPass(id);
+    }else{
+      pddMark(id,false);
+      pddSave();
+    }
+  }
+  track('pdd_attempt',{via:'pdd',stage:pdd.stage,...(id&&pddTags(id)),solo:id&&!!pdd.solo,outcome:result,waited:pdd.waited,repeat});
+  if(AN_DEBUG) console.info('[pdd] разбор',pdd.stage,result);
+  if(!pdd.lesson && !(pdd.stage==='b' && pdd.waited && result==='safe')) pddRecord(pdd.stage,result);
+  menuGo('pdd','review','main');
+}
+function pddMove(dt){
+  if(pdd.engine)return pdd.engine.move(dt);
+  pddJunctionMove(dt);
+}
+function pddJunctionMove(dt){
+  const o=level.actors[0], a=o.act, crossing=level.city.crossing;
+  const before=bodyPos(), yieldToTruck=crossing.yield;
+  a.started=true;
+  const distance=o.u-o.hl-LANE_W-0.8;
+  a.v=yieldToTruck || before.v-HALF_L>o.v+o.hw ? a.sp : Math.min(a.sp,Math.max(0,distance/dt),Math.sqrt(4*Math.max(0,distance)));
+  a.s=Math.min(a.rt.len,a.s+dt*a.v);
+  trafPose(a.rt,a.s,o);
+  stepCar(dt);
+  car.spin+=car.vel*dt/CAR.wheelR;
+  game.t+=dt;
+  const c=bodyPos();
+  if(game.hits || satMTV(carOBB(),o)){ pddFinish('touch'); return; }
+  const gap=o.v-o.hw-c.v-HALF_L;
+  const exit=o.v+o.hw-c.v+HALF_L;
+  const rear=o.u+o.hl-c.u+HALF_W;
+  const front=o.u-o.hl-c.u-HALF_W;
+  /* До точки, где ещё можно остановиться, прогноз не решает за игрока. */
+  if(gap<=car.vel*car.vel/(2*CAR.brake) && exit>0 && rear>0 &&
+     pddConflict(yieldToTruck,gap/Math.max(0.01,car.vel),exit/Math.max(0.01,car.vel),front/a.sp,rear/a.sp)){
+    pddFinish('cut'); return;
+  }
+  if(!yieldToTruck && gap>0 && !car.vel){
+    pdd.still+=dt;
+    if(pdd.still>1.5 && !pdd.waited){
+      pdd.waited=true;
+      pddGuide();
+    }
+  }else pdd.still=0;
+  if(c.v-HALF_L>LANE_W) pddFinish('safe');
+}
+function pddClear(){
+  const o=level.actors[0];
+  return o.u+o.hl<bodyPos().u-HALF_W;
+}
+function pddGuide(){
+  const scene=pdd.lesson?.scene;
+  if(pdd.engine?.pilot){
+    if(!pdd.started||!car.vel&&!input.back)return pddHint(MOB?'Удерживай газ справа, чтобы ехать':'Удерживай ↑ или W, чтобы ехать',pdd.solo?null:'fwd');
+    if(pdd.solo)return pddHint(MOB?'Тормоз слева · газ справа':'Тормоз ↓ / S · газ ↑ / W');
+    return pdd.engine.guide();
+  }
+  if(scene?.choices&&pdd.choice==null)return pddHint(pdd.solo?'Выбери действие за рулём':scene.task);
+  if(pdd.solo&&!(pdd.engine.choose&&!scene.choices)){
+    const info=pdd.engine.info?.()||(scene.kind==='route'?'':pddMetres(pdd.engine.left()-(scene.kind==='nearZebra'?1.8:0)));
+    return pddHint(info||(MOB?'Тормоз слева · газ справа':'Тормоз ↓ / S · газ ↑ / W'));
+  }
+  if(pdd.engine)return pdd.engine.guide();
+  const b=pdd.stage==='b', clear=!b && pddClear();
+  const next=b?(pdd.waited?'wait':'compare'):clear?(input.back?'release':'go'):(input.back?'hold':'stop');
+  if(pdd.cue===next) return;
+  pdd.cue=next;
+  const brake=MOB?'тормоз':'тормоз (↓ или S)', gas=MOB?'газ':'газ (↑ или W)';
+  const cue={
+    stop:'Зажми '+brake+', чтобы пропустить грузовик',
+    hold:'Держи '+brake+'. Дождись, пока грузовик проедет',
+    release:'Отпусти тормоз и удерживай '+gas,
+    go:'Путь свободен. Удерживай '+gas,
+    compare:'Тот же перекрёсток. Что изменилось?'+(MOB?'':' · Газ ↑ / W, тормоз ↓ / S'),
+    wait:'Продолжай прямо, когда будешь готов'
+  };
+  $('pddCue').textContent=cue[next];
+  if(MOB && !b){
+    for(const el of document.querySelectorAll('.tdrive [data-hold]'))
+      el.classList.toggle('drive-cue',el.dataset.hold===(clear?'fwd':'back'));
+  }
+  if(AN_DEBUG) console.info('[pdd] подсказка',next);
+}
+function pddTick(dt){
+  if(paused) return;
+  if(pdd.lesson && !PDD_TRIAL.includes(pdd.lesson) && !pddPaid())return menuGo('main');
+  if(pdd.engine?.choose && pdd.choice==null)return;
+  if(pdd.preview){
+    if(game.t>=13){ pddFinish('fallback'); return; }
+    input.fwd=pdd.preview==='first' || pddClear();
+    input.back=!input.fwd;
+  }else if(!pdd.started){
+    if(input.fwd||input.back){
+      pdd.started=true;
+      track('pdd_drive_start',{via:'pdd',stage:pdd.stage,...(pdd.lesson&&pddTags(pdd.lesson.id)),pedal:input.back?'brake':'gas'});
+    }else if(!pdd.engine?.pilot)return;
+  }
+  for(let t=dt;t>1e-5;t-=1/120){
+    const s=Math.min(1/120,t);
+    pddMove(s);
+    if(paused) break;
+  }
+  if(!paused && !pdd.preview) pddGuide();
+}
+function pddZoom(rect){
+  if(rect?.width && canvas.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const size=rect.width/W, x=rect.left+rect.width/2-W/2, y=rect.top+rect.height/2-H/2;
+    const inset=Math.max(0,(H-rect.height/size)/2);
+    pdd.zoom=canvas.animate([{transform:'translate('+x+'px,'+y+'px) scale('+size+')',clipPath:'inset('+inset+'px 0 round 12px)'},{transform:'none',clipPath:'inset(0)'}],{duration:420,easing:'ease-out'});
+  }
+}
+function pddAction(a){
+  if(a==='details'&&pdd?.lesson&&pdd.result&&menu.tab==='review'){
+    pdd.details=!pdd.details;
+    return menuGo('pdd','review','main');
+  }
+  if(a==='exit' && pdd?.lesson)return menuGo('pdd','series','main');
+  if(menu.scr==='pdd' && !payScreen && (a.startsWith('select:') || a.startsWith('jump:') || ['skip','topics','close','dismiss','mistakes','resume','priority','more','repeat','reveal','wheel','advance','question'].includes(a)))
+    return pddSeriesAction(a);
+  if(AN_DEBUG && !a.startsWith('answer:')) console.info('[pdd] шаг',a);
+  if(a==='practice' && pddPracticeLink()){
+    track('pdd_practice',{via:'pdd',entry:'result',access:!levelLocked(levelAt(31))});
+    openLevel(levelAt(31),'pdd','practice');
+    return;
+  }
+  if(a.startsWith('pick:')){
+    const photo=ovCard.querySelector('.ticket'), answer=a.slice(5);
+    if(menu.scr!=='pdd' || !photo || menu.tab==='q' || !PDD_RESULTS.ticket.includes(answer)) return;
+    const rect=(photo.querySelector('canvas')||photo).getBoundingClientRect();
+    track('pdd_ticket',{via:'pdd',answer});
+    const missing=pddNext()==='done' && !pddProgress().last.ticket;
+    pddRecord('ticket',answer);
+    if(missing) pddComplete();
+    pddVisit.helped=true;
+    pddStart('a',answer);
+    pddZoom(rect);
+    return;
+  }
+  if(a==='solo' && pdd?.preview && (!paused || menu.tab==='review')){
+    if(!pdd.result) track('pdd_preview',{via:'pdd',outcome:'skipped'});
+    return pddStart('a');
+  }
+  if(a==='replay' && pdd?.preview && menu.tab==='review') return pddStart('a',pdd.preview);
+  if(a==='again'){
+    pddProgress().round='ticket';
+    pddSave();
+    return menuGo('pdd',null,'main');
+  }
+  if(a==='ticket' || a==='result') return menuGo('pdd',a,'main');
+  if((a==='mine'||a==='theirs') && pdd?.stage==='b' && !pdd.reason){
+    pdd.reason=a;
+    pddRecord('b',a==='mine'?'safe':'unsure');
+    menuGo('pdd','review','main');
+  }
+  if(a==='q'){
+    pddOrder=(pddOrder+1)%3;
+    menuGo('pdd','q','main');
+  }
+  if(a.startsWith('answer:') && menu.tab==='q' && ovCard.querySelector('.ticket') && PDD_RESULTS.q.includes(a.slice(7))){
+    pddAnswer(a.slice(7));
+    menuGo('pdd','result','main');
+  }
+  if((a==='a' || a==='b') && menu.scr==='pdd' && ovCard.querySelector('[data-act="pdd:'+a+'"]')) pddStart(a);
+  if(a==='retry' && pdd){
+    if(pdd.lesson&&pddSelected)pddSelected.solo=false;
+    pddStart(pdd.stage,pdd.preview);
+  }
+  if(a==='exit'){ pddLeave(); menuGo('pdd',null,'main'); }
+}
+
 function loadLevel(i){
   const target=((i%LEVELS.length)+LEVELS.length)%LEVELS.length;
   if(PREMIUM_META[target] && (LEVELS[target].premiumStub || levelLocked(target))) return;
@@ -9335,6 +10708,10 @@ function loadLevel(i){
   if(P){ try{ b=practiceBuild(def); }
     catch(e){ console.warn('[practice] вариант не собрался, урок с подсказками: '+e.message); practiceOn=false; P=false; } }
   if(!b) b=def.build();
+  prepareScene(def,b,P);
+  finishLevelLoad(def,P);
+}
+function prepareScene(def,b,P){
   kerbHeld=[]; speedOverT=0; speedFired=false;
   for(const o of b.obs){ o.hw=o.w/2; o.hl=o.l/2; o.knocked=false; o._touch=false;
                          o._shadow=shadowPoly(o.u,o.v,o.w,o.l,o.yaw,o.h); o._sr=undefined; }
@@ -9382,6 +10759,8 @@ function loadLevel(i){
       if(Array.isArray(m)) p._marks.push(...m); else p._marks.push(m);
     }
   }
+}
+function finishLevelLoad(def,P){
   level.idealDraw = P ? null : buildIdealDraw(computeIdealPath());
   /* поток — ПОСЛЕ идеальной траектории: computeIdealPath гоняет показ headless и actorsTick
      там не зовёт, так что созданные раньше машины встали бы поперёк образцового проезда */
@@ -9834,7 +11213,7 @@ function stepCar(dt){
     car.vel += dir*(v>CAR.maxF ? CAR.accel*CAR.maxF/v : CAR.accel)*dt;
     if(Math.abs(car.vel)>mx) car.vel=dir*mx;
   } else if(dir!==0){
-    const cr=CAR.creep*dir;                      /* АКПП ползёт без газа */
+    const cr=pdd?.engine?.pilot?0:CAR.creep*dir;                      /* АКПП ползёт без газа */
     if(dir>0 ? car.vel<cr : car.vel>cr){
       car.vel += dir*CAR.creepAccel*dt;
       car.vel = dir>0 ? Math.min(car.vel,cr) : Math.max(car.vel,cr);
@@ -13290,7 +14669,46 @@ function emitObstacles(maxD){
   }
   for(const o of level.rend) if(obsInView(o, cu, cv, maxD)) emitObstacle(o, cu, cv);
 }
+function emitPddTruck(o){
+  const dark=[43,51,61], steel=[129,146,153], cab=[249,250,250];
+  const box=(x,y,z,hl,hh,hw,c)=>pushBox(o.u-x,y,o.v+z,hw,hh,hl,o.yaw,c);
+  box(0,0.84,0,o.hl,0.26,1.08,dark);
+  box(2.42,1.48,0,1.04,0.52,1.15,cab);
+  box(2.42,2.4,0,1,0.45,1.11,[39,72,93]);
+  box(2.42,2.92,0,1.04,0.09,1.15,cab);
+  box(3.49,1.38,0,0.04,0.32,0.89,dark);
+  const height=o.flatbed?0.76:1.52, mid=1.18+height/2;
+  box(-1.18,mid,0,2.4,height/2,1.18,o.col);
+  box(-1.18,1.21+height,0,2.42,0.06,1.2,o.flatbed?steel:[255,165,48]);
+  for(const side of [-1,1]){
+    for(const x of [-3.44,-2.32,-1.2,-0.08,1.04]) box(x,mid,side*1.19,0.065,height/2,0.03,o.flatbed?steel:[191,82,17]);
+    box(3.3,2.4,side*1.11,0.06,0.45,0.04,cab);
+    box(3.56,1.03,side*0.9,0.04,0.12,0.2,[255,235,173]);
+    for(const x of [-2.7,-1.39,2.45]){
+      const face=(z,r,col)=>{
+        const pts=[];
+        for(let i=0;i<16;i++){
+          const a=i*TAU/16;
+          pts.push({x:-o.u+x+r*Math.cos(a),y:0.56+r*Math.sin(a),z:o.v+side*z});
+        }
+        pushFace(pts,{x:0,y:0,z:side},col);
+      };
+      box(x,0.56,side*0.98,0.41,0.4,0.18,dark);
+      face(1.17,0.56,[31,34,41]); face(1.18,0.32,steel); face(1.19,0.16,dark);
+    }
+  }
+}
 function emitObstacle(o, cu, cv){
+  if(o.kind==='pddProp'){pdd?.engine?.emit?.(o);return;}
+  if(o.kind==='pddRail'){
+    const red=[216,53,37],white=[246,245,219];
+    pushBox(o.u,1.45,o.v,0.065,1.45,0.065,0,[62,70,72]);
+    for(let i=-6;i<=6;i++)for(const d of [1,-1])
+      pushBox(o.u+i*0.095,2.5+i*0.065*d,o.v,0.058,0.08,0.05,0,Math.abs(i)>3?red:white);
+    if(o.gate)for(let i=0;i<9;i++)pushBox(3.6-i*0.44,1.02,o.v,0.22,0.097,0.058,0,i%2?white:red);
+    return;
+  }
+  if(o.kind==='truck'){ emitPddTruck(o); return; }
   {
     if(o.kind==='car'){
       /* машина потока дальше TRAF_LOD — упрощённым силуэтом: лофт из 13 сечений стоит около
@@ -13298,7 +14716,7 @@ function emitObstacle(o, cu, cv){
          припаркованных всё по-прежнему */
       if(o.act && o.act.jam) o.act.seenT=game.t;
       if(o.act && (lodD(o.u,o.v)>trafLod() || flowLow(o))){ emitCarLow(o.u,o.v,o.yaw,o.col); return; }
-      emitCarMesh(o.u,o.v,o.yaw,o.col,0,o.hazard ? HAZ_LIGHTS : null,o); return; }
+      emitCarMesh(o.u,o.v,o.yaw,o.col,0,o.hazard ? HAZ_LIGHTS : o.blink ? o : null,o); return; }
     if(o.kind==='cone'){
       if(o.knocked){ pushBox(o.u,0.09,o.v,0.30,0.09,0.30,0.6,[196,72,26]); return; }
       pushBox(o.u,0.05,o.v,0.24,0.05,0.24,0,[206,88,26]);
@@ -13484,6 +14902,11 @@ function emitSign(o){
     mk([[px,py],[-px,-py],[dx-px,dy-py],[dx+px,dy+py]],[26,28,32],off+0.014);
   };
   switch(o.pic){
+    case 'deadRight': {
+      mk([[-.43,.43],[.43,.43],[.43,-.43],[-.43,-.43]],[250,250,250],.02,true);
+      picq(.40,.40,.05,signPic('deadRight'),[22,78,176]);
+      break;
+    }
     case 'stop':
       mk(oct(0.36),[242,244,248],0.020,true);
       mk(oct(0.305),[198,40,44],0.036);
@@ -14038,6 +15461,15 @@ function render(dt){
   flowRankTick();
   decDrawn=0;
   camPivot=null;
+  if(pdd?.preview){
+    try{
+      pddCamera();
+      drawSceneInto({noSelf:true,maxD:100});
+    }catch(e){
+      if(!paused){ console.warn('[pdd] показ прерван',e.name); pddFinish('fallback'); }
+    }
+    return;
+  }
   updateCamera(dt);
   saveViewCam();
   if(editor){
@@ -14064,11 +15496,20 @@ function render(dt){
     ctx.fillStyle='rgba(220,40,40,'+(game.flash*0.28).toFixed(3)+')';
     ctx.fillRect(0,0,W,H);
   }
+  pdd?.engine?.draw?.();
+  if(pdd?.engine?.pilot&&!paused&&!pdd.stillFrame&&(pdd.lesson.id==='b11q15'?pdd.engine.left()<3:game.t>=5.5)){
+    const shot=document.createElement('canvas');
+    shot.width=Math.min(1600,canvas.width);
+    shot.height=shot.width*canvas.height/canvas.width;
+    shot.getContext('2d').drawImage(canvas,0,0,shot.width,shot.height);
+    pdd.stillFrame=shot;
+  }
   if(hudMode>=2) return;
   const small = document.body.classList.contains('compact');
   /* на тренировочном экзамене в углу нужна карта МАРШРУТА, а не миникарта: на 450 м
      поездки центрированная на машине карта не показывает, куда ехать, а свободного
      места рядом нет — между зеркалом и углом остаётся 70 px */
+  if(pdd) return;
   const routeMap = examActive() && examFlags().map;
   if(small){ const k=clamp(H/390,0.6,1), sz=Math.round((hudMode===1?82:100)*k);
     if(routeMap) drawRouteMap(8, 5, sz, sz); else drawMinimap(8, 5, sz); }
@@ -14469,6 +15910,7 @@ function fmtClear(d){ return d>=SENS_MAX-0.01 ? '3,0+' : d.toFixed(2).replace('.
 function setClear(el,d){ setText(el, fmtClear(d)+' м');
   el.className = d<0.35?'bad':(d<0.9?'warn':'ok'); }
 function updateHUD(){
+  if(pdd){ document.body.classList.add('fp'); if(!paused && !pdd.preview) pddGuide(); return; }
   document.body.classList.toggle('fp', opt.camMode===CAM_FP);
   document.body.classList.toggle('mir', opt.mirrors);
   const inPark=game.novice && car.sel==='P' && goalReached();
@@ -15038,6 +16480,7 @@ function brakingIntoBay(){
     Math.abs(dv*axis.u-du*axis.v)<=(g.w-CAR.width)/2+0.06;
 }
 function holdInput(action){
+  if(pdd){ if(!pdd.preview && (action==='fwd' || action==='back')) input[action]=true; return; }
   if(game.waitDrive){
     if((game.li===GARAGE_LEVEL || game.li===PARALLEL_LEVEL) && driveGuide && car.vel) return;
     if(action==='fwd'){ game.waitDrive=false; driveCue(driveGuide); return; }
@@ -15271,6 +16714,8 @@ function authChanged(){
 function authDrop(msg,reason='logout'){
   profileRequest++;
   const was=!!acct;
+  if(was && (pdd || menu.scr==='pdd')){ pddLeave(); menuGo('main'); }
+  if(was && pddIntent(payScreen?.intent) && reason!=='expired') payScreen.back=null;
   payAction=null;
   if(payScreen && was){
     if(reason==='expired') payScreen.intent={...payScreen.intent,resumeOwner:acct.id};
@@ -15363,7 +16808,7 @@ function authWaitEnd(){
 document.addEventListener('visibilitychange', ()=>{
   if(!document.hidden) qSceneChange();
   /* в фоне rAF стоит и voiceTick не зовётся — голос глушится здесь, иначе договорил бы в свёрнутой вкладке */
-  if(document.visibilityState==='hidden'){ pauseLesson(); voiceHalt(); }
+  if(document.visibilityState==='hidden'){ pddPause(); pauseLesson(); voiceHalt(); }
   audioHide(document.visibilityState==='hidden');
   if(document.visibilityState==='visible' && authWait) authPollTick();
   if(document.visibilityState==='hidden' && syncDirty) syncNow('hide', true);
@@ -15376,6 +16821,7 @@ function authClaimed(provider, r){
       transferPrompt(j.account.id);
     }
     authApply(j);
+    pddAfterLogin(payScreen?.intent);
     if(payScreen?.intent.resumeOwner && payScreen.intent.resumeOwner!==acct.id){
       payLeave();
       menuGo('main');
@@ -15487,17 +16933,19 @@ async function authBoot(initialView,payment){
 }
 function authResumePremium(ret,intent){
   if(intent?.resumeOwner && intent.resumeOwner!==acct?.id) return;
+  if(intent?.via==='pdd' && !pddIntent(intent)) return;
+  pddAfterLogin(intent);
   if(intent?.resumeOwner && ret.pending && /^\d+$/.test(ret.pending.inv)){
     const {inv,matched}=ret.pending;
     return payBoot(premiumOpenSeq,{inv,ret:matched?{...intent,inv,owner:acct.id}:null});
   }
   if(intent && premiumHas()){
     savePromo('');
-    payUnlocked(payIntent(intent.li,intent.via||'login',intent.mode),'login');
+    payUnlocked(payIntent(intent.li,intent.via||'login',intent.mode,null,intent),'login');
     return;
   }
   if(ret.prem && !premiumOn()) return;
-  if(intent) paywallShow(intent.li,intent.via||'login',intent.mode,intent.prompt,true);
+  if(intent) paywallShow(intent.li,intent.via||'login',intent.mode,intent.prompt,true,intent);
   if(!ret.prem) return;
   menuGo('settings','premium',payScreen?'payScreen':'main');
   /* Код применяем без второго нажатия только для этого входа. Черновик переживает отмену. */
@@ -15590,7 +17038,7 @@ function acctRerender(){
   }
   if(menu.scr) menuGo(menu.scr, menu.tab, menu.from);
   else if(payScreen){
-    if(!payAction && !payScreen.pending && premiumHas()) payUnlocked(payScreen.intent,'unlock');
+    if(!payAction && !payScreen.pending && premiumHas()) payUnlocked(payScreen.intent,pddIntent(payScreen.intent)?'login':'unlock');
     else if(!payAction) payRender();
   }
   else {
@@ -15626,21 +17074,24 @@ function canBuyPremium(){
 }
 function clearPremiumLevels(){
   premiumOpenSeq++;
+  pddShelf=pddPack=pddSelected=null;
   if(!premiumAccount) return;
   premiumAccount='';
   for(let i=PAYWALL.from;i<PREMIUM_META.length;i++) if(PREMIUM_META[i]){
     LEVELS[i]=PREMIUM_META[i]; delete DEMOS[i]; }
   if(PREMIUM_META[game.li]){ practiceOn=false; loadLevel(0); menuGo('main'); }
 }
-function installPremiumLevels(defs,demos){
-  if(!acct || defs.length!==PREMIUM_META.length-PAYWALL.from
+function installPremiumLevels(defs,demos,pack){
+  if(!acct || !pddValid(pack) || defs.length!==PREMIUM_META.length-PAYWALL.from
     || defs.some((d,k)=>d.name!==PREMIUM_META[k+PAYWALL.from]?.name || typeof d.build!=='function')) return;
   for(let k=0;k<defs.length;k++) LEVELS[k+PAYWALL.from]=defs[k];
   Object.assign(DEMOS,demos);
+  pddPack=pack;
   premiumAccount=acct.id;
   premiumInstallSeq++;
 }
-async function openPremiumLevel(i,via,mode,request){
+async function openPremiumLevel(i,via,mode,request,topic){
+  const denied=()=>paywallShow(i,topic?'pdd':via,mode,null,false,topic);
   const who=acct?.id;
   const current=()=>{
     if(request!==premiumOpenSeq || !who || who!==acct?.id) return false;
@@ -15657,7 +17108,7 @@ async function openPremiumLevel(i,via,mode,request){
     acct.ent=acct.ent.filter(e=>e.product!==PAYWALL.product);
     clearPremiumLevels();
     authSave();
-    paywallShow(i,via,mode);
+    denied();
     return;
   }
   if(r.status!==200 || typeof r.json.script!=='string'){
@@ -15673,8 +17124,9 @@ async function openPremiumLevel(i,via,mode,request){
     toast('Не удалось загрузить уровень. Обнови страницу и попробуй снова.',4);
     return;
   }
-  if(levelLocked(i)){ paywallShow(i,via,mode); return; }
-  startLevel(i,via,mode);
+  if(levelLocked(i)){ denied(); return; }
+  if(pddIntent(topic)&&topic.topic==='series')return pddGo(topic.qid||pddPack?.items.find(q=>!pddProgress().passed?.includes(q.id))?.id||'end');
+  startLevel(i,via,mode,topic);
 }
 /* кто прошёл уровень после 10-го до замка, сохраняет доступ (совет ECC). Решение принимается один раз на устройство —
    при первом взгляде на замок — и запоминается: иначе любой путь в обход замка (старая ссылка, ручная правка
@@ -15799,18 +17251,25 @@ function promptAct(hide){
 function lockedPrice(i){ return levelLocked(i)?' · '+PAY.price:''; }
 function courseSize(){ return LEVELS.filter(l=>!l.custom).length; }
 function premiumTerms(){
-  return 'Уровни '+(PAYWALL.from+1)+'–'+courseSize()+' включают площадку, город, пробку и экзамен. <b>'+PAY.price+' навсегда</b>.';
+  return 'Уровни '+(PAYWALL.from+1)+'–'+courseSize()+' включают площадку, город, пробку и экзамен. Билеты ПДД · 100 вопросов, 87 заездов из салона и 13 разборов без заезда. <b>'+PAY.price+' навсегда</b>.';
 }
 let payScreen=null, payAction=null, closingHistory=false;
 function payHistory(){
   if(!closingHistory && paySite() && !history.state?.premium) try{ history.pushState({premium:true},''); }catch(e){}
 }
-function payIntent(i,via,mode,prompt){
+function payIntent(i,via,mode,prompt,source){
   const li=Number.isInteger(i) && i>=PAYWALL.from && i<LEVELS.length && !LEVELS[i].custom ? i : -1;
-  return {li,via,mode:mode==='practice'?'practice':'learn',prompt};
+  const intent={li,via,mode:mode==='practice'?'practice':'learn',prompt};
+  if(via==='pdd'){
+    intent.topic=source?source.topic:'result';
+    if(intent.topic==='series' && PDD_ALL.includes(source?.qid))intent.qid=source.qid;
+    if(!pddIntent(intent)) return {li:-1,via:'other',mode:'learn'};
+    if(!acct) intent.guest=true;
+  }
+  return intent;
 }
 function payProps(intent=payScreen?.intent){
-  const p=intent?.li>=0 ? anLevel(intent.li) : {};
+  const p=intent?.topic==='series'?pddTags(intent.qid):intent?.li>=0 ? anLevel(intent.li) : {};
   p.via=intent?.via||'settings';
   if(intent?.prompt) p.prompt=intent.prompt;
   return p;
@@ -15821,12 +17280,16 @@ function payButtons(){
   return buy+'<button data-act="pay-restore" class="ghost">Восстановить покупку</button>';
 }
 function paywallHTML(i){
-  const nm=LEVELS[i]?.name.split('· ')[1]||'Город и экзамен';
-  const lead=PAY_ON || window.PREMIUM_WEB || window.PREMIUM_FORCE
+  const id=payScreen?.intent.qid;
+  const row=PDD_OFFER==='ticket'&&payScreen?.intent.topic==='series'&&[...PDD_ROWS,...PDD_TRAIN].find(r=>r[0]===id);
+  const nm=row?row[1]:payScreen?.intent.topic==='series'?'Ожившие билеты ПДД':LEVELS[i]?.name.split('· ')[1]||'Город и экзамен';
+  const lead=row?'Войди для покупки или восстановления доступа.':PAY_ON || window.PREMIUM_WEB || window.PREMIUM_FORCE
     ? 'Чтобы купить, войди. Доступ сохранится на всех устройствах с этим аккаунтом.'
     : 'Войди, чтобы проверить доступ к Премиуму.';
-  return '<div class="paywall"><button class="ghost closepay" data-act="pay-close" aria-label="Закрыть">×</button>'
-    +'<div class="pkick">Премиум</div><h1>'+esc(nm)+'</h1><p>'+premiumTerms()+'</p>'
+  const label=row?.[2]?'Билет '+row[2]:row?'Дополнительный заезд':'Премиум';
+  const terms=row?'<b>Премиум · '+PAY.price+' навсегда</b><br>Ещё 98 вопросов · 85 заездов и 13 разборов. Все уровни и экзамен.':premiumTerms();
+  return '<div class="paywall'+(row?' ticket-pay':'')+'"><button class="ghost closepay" data-act="pay-close" aria-label="Закрыть">×</button>'
+    +'<div class="pkick">'+esc(label)+'</div><h1>'+esc(nm)+'</h1><p>'+terms+'</p>'
     +(acct?'<p class="sd">Покупка действует на всех устройствах с этим аккаунтом.</p>':'')
     +acctNoteHTML()
     +(!acct && AUTH_ON ? acctBtnsHTML(lead) : '')
@@ -15841,9 +17304,9 @@ function payRender(){
   ovEl.scrollTop=0;
   if(!MOB) ovCard.querySelector('.closepay').focus({preventScroll:true});
 }
-function paywallShow(i,via,mode,prompt,resumed=false){
+function paywallShow(i,via,mode,prompt,resumed=false,source){
   if(payScreen) return;
-  const intent=payIntent(i,via,mode,prompt);
+  const intent=payIntent(i,via,mode,prompt,source);
   paywallLi=intent.li;
   payScreen={intent,back:resumed?null:ovSnap()};
   if(!resumed) track('paywall_view',{...payProps(),account:acct?1:0});
@@ -15866,8 +17329,13 @@ function payLeave(reason){
 }
 function payClose(reason){
   if(!payScreen) return;
-  const back=payScreen.back, resumeFive=payScreen.intent.prompt==='result_five';
+  const {back,intent}=payScreen, resumeFive=intent.prompt==='result_five';
   payLeave(reason);
+  if(pddIntent(intent)){
+    track('pdd_return',{via:'pdd',entry:intent.topic,reason});
+    pddReturn(intent);
+    return;
+  }
   if(reason==='free' && resumeFive && !game.done) menuGo('main');
   else if(reason==='free' && !resumeFive) menuGo('levels','start',game.done?'done':menu.root==='main'?'main':'pause');
   else if(back?.scr) ovRestore(back);
@@ -15892,9 +17360,15 @@ window.addEventListener('popstate',()=>{
 function payUnlocked(intent,via){
   acctNote='';
   if(payScreen) payLeave();
+  if(pddIntent(intent)&&intent.topic==='series'){
+    pddReturn(intent);
+    pddMore(intent.qid);
+    return;
+  }
   if(intent?.li>=0){
-    menuGo('main');
-    openLevel(intent.li,via,intent.mode);
+    if(pddIntent(intent)) pddReturn(intent,false);
+    else menuGo('main');
+    openLevel(intent.li,via,intent.mode,pddIntent(intent)?intent:null);
   }else if(menu.scr==='settings') menuGo('settings','premium',menu.from);
   else if(game.done && !menu.root) doAct('resume');
   else menuGo('main');
@@ -15994,7 +17468,8 @@ function takePaymentReturn(){
 }
 async function payBoot(initialView,{inv,ret}){
   if(premiumOpenSeq!==initialView || !acct || (ret && (String(ret.inv)!==inv || (ret.owner && ret.owner!==acct.id)))) return;
-  const intent=payIntent(ret?.li,ret?.via||'other',ret?.mode,ret?.prompt);
+  if(ret?.via==='pdd' && (!pddIntent(ret) || ret.owner!==acct.id)) return;
+  const intent=payIntent(ret?.li,ret?.via||'other',ret?.mode,ret?.prompt,ret);
   payScreen={intent,pending:{inv,matched:!!ret}};
   paywallLi=intent.li;
   showOv('<div class="paywall"><h1>Проверяю оплату…</h1><p>Обычно это несколько секунд.</p>'
@@ -16375,14 +17850,19 @@ function showLevelPick(){ menuGo('levels'); }
    потока и режима экзамена и все гейты tools/ — воронка (и замок пейволла) живут здесь.
    Экзамен открывает свой бриф маршрута, и его не закрываем: раньше вызывающий hideOv() гасил
    бриф в тот же миг, и с карточки выбора маршрут перед стартом не видел никто */
-function openLevel(i, via, mode){
+function openLevel(i, via, mode, topic){
   const request=++premiumOpenSeq;
   i=((i%LEVELS.length)+LEVELS.length)%LEVELS.length;
-  if(levelLocked(i)){ paywallShow(i,via,mode); return; }
-  if(PREMIUM_META[i]){ openPremiumLevel(i,via,mode,request); return; }
-  startLevel(i,via,mode);
+  if(via==='pdd'){
+    if(!pddPracticeLink()) return;
+    topic=payIntent(i,via,mode);
+    if(!pddIntent(topic)) return;
+  }
+  if(levelLocked(i)){ paywallShow(i,topic?'pdd':via,mode,null,false,topic); return; }
+  if(PREMIUM_META[i]){ openPremiumLevel(i,via,mode,request,topic); return; }
+  startLevel(i,via,mode,topic);
 }
-function startLevel(i,via,mode){
+function startLevel(i,via,mode,topic){
   practiceOn = mode==='practice' && !!LEVELS[i]?.practice;
   const offerWhy=offerWhyNot(i);
   if(!offerWhy){ offerShow(i, via); return; }
@@ -16396,7 +17876,7 @@ function startLevel(i,via,mode){
   runCount(via);
   if(!exam){ hideOv(); firstRunChain(); }
   else menuSync();
-  anLevelStart(via);
+  anLevelStart(via,topic);
 }
 function hideOv(){
   if(payScreen || payAction) payLeave();
@@ -16406,9 +17886,10 @@ function hideOv(){
   ovEl.style.display='none'; paused=false;
   premiumOpenSeq++;
   menu.scr=null; menu.root=null;
-  document.body.classList.remove('ov'); menuSync(); }
+  document.body.classList.remove('ov'); menuSync(); if(pdd && !pdd.preview) pddGuide(); }
 function doAct(a){
   if(!a) return;
+  if(a.startsWith('pdd:')){ pddAction(a.slice(4)); return; }
   /* уровень уже пройден или провален: закрывать оверлей нельзя — физика стоит на game.done */
   if(a==='resume' && game.done){
     showOv(exam&&exam.done ? (exam.kind==='practice' ? practiceResultHTML(!exam.failed) : exam.failed?examFailHTML():examPassHTML())
@@ -16419,6 +17900,15 @@ function doAct(a){
   if(a==='learn'){ openLevel(game.li,'learn','learn'); return; }
   if(a==='pick'){ showLevelPick(); return; }
   if(a==='back'){ menuBack(); return; }
+  if(a==='menu:pdd'){
+    pddOpen();
+    menuGo('pdd','series','main');
+    if(!pddCurrent() && (pddProgress().cursor!=='end'||pddProgress().total!==100) && entitled(PAYWALL.product)){
+      const id=pddProgress().cursor;
+      pddMore(PDD_ALL.includes(id)?id:undefined);
+    }
+    return;
+  }
   if(a.indexOf('menu:')===0){ menuGo(a.slice(5)); return; }
   if(a.indexOf('tab:')===0){ if(menu.scr) menuGo(menu.scr, a.slice(4), menu.from); return; }
   if(a.indexOf('set:')===0){ const p=a.split(':'); setApply(p[1], p[2]);
@@ -16510,6 +18000,7 @@ function doAct(a){
   if(a==='fb-send'){ fbSend(); return; }
   if(a==='fb-close'){ fbClose(); return; }
   if(a==='start'||a==='resume'){ hideOv();
+    if(pdd) return;
     /* счётчик запусков: первые 3 «почему» в карточке раскрыто само, дальше — по «?» */
     if(a==='start'){ lastSave(); if(runCount()) anLevelStart('start'); }
     firstRunChain();
@@ -16729,8 +18220,13 @@ function startHTML(){
     +'<button type="button" class="mm-play" data-act="play" data-focus><b>'
     +(declined?'Играть бесплатно':locked?'Премиум · '+PAY.price:'Играть')+'</b><span>'
     +(declined?'Выбери заезд для повтора':levelTitle(pt.i))+'</span></button>'
+    +'<button type="button" class="mm-item mm-hot" data-act="menu:pdd">'
+    +'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM8 12l3 3 5-6"/></svg>'
+    +'<b>Ожившие билеты ПДД<small>100 вопросов · 87 заездов из салона</small></b><span>'+(entitled(PAYWALL.product)?'Премиум':'2 бесплатно')+'</span></button>'
+    +'<button type="button" class="mm-item mm-hot" data-act="menu:exam">'
+    +'<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h2v19H3zm2 0h16v12H5zM5 7v4h4V7zm4-4v4h4V3zm0 8v4h4v-4zm4-4v4h4V7zm4-4v4h4V3zm0 8v4h4v-4z" fill-rule="evenodd"/></svg>'
+    +'<b>Экзамен<small>Маршрут с инспектором</small></b><span>готовность '+rd.pct+'&nbsp;%</span></button>'
     +'<button type="button" class="mm-item" data-act="menu:levels">Уровни'+(declined?'<span>Премиум · '+PAY.price+'</span>':'')+'</button>'
-    +'<button type="button" class="mm-item" data-act="menu:exam">Экзамен<span>готовность '+rd.pct+'&nbsp;%</span></button>'
     +'<button type="button" class="mm-item" data-act="menu:profile">Профиль</button>'
     +'<button type="button" class="mm-item" data-act="menu:settings">Настройки</button>'
     +'<button type="button" class="mm-item" data-act="menu:help">Помощь</button>'
@@ -16870,7 +18366,7 @@ function fbLinkHTML(k){
    не уровень, а машина на подиуме (body.menu). from — куда ведёт «Назад» из раздела: main, pause,
    game (раздел открыт клавишей посреди уровня) или done (с итогов уровня, их держит game.done) */
 const menu={scr:null, tab:null, from:null, root:null, note:''};
-const MENU_SECTIONS={levels:'Уровни', exam:'Экзамен', profile:'Профиль', settings:'Настройки', help:'Помощь'};
+const MENU_SECTIONS={pdd:'Ожившие билеты ПДД',levels:'Уровни', exam:'Экзамен', profile:'Профиль', settings:'Настройки', help:'Помощь'};
 function menuSync(){
   document.body.classList.toggle('menu', menu.root==='main' && ovEl.style.display!=='none');
 }
@@ -16878,6 +18374,9 @@ function menuTabDefault(scr){
   return scr==='levels' ? (noviceLeft() ? 'start' : levelTab(game.li)) : scr==='settings' ? 'screen' : scr==='help' ? 'ctrl' : null;
 }
 function menuGo(scr, tab, from){
+  if(pdd && (scr==='pause' || (scr==='pdd' && tab==='review'))) pddRelease();
+  else if(pdd) pddLeave();
+  if(scr==='pdd') menu.root=tab==='review'?null:'main';
   if(payScreen && !(from==='payScreen' && scr==='settings' && tab==='premium')){
     payLeave(menu.scr==='settings' && menu.from==='payScreen' ? 'close' : null);
   }
@@ -16899,12 +18398,18 @@ function menuGo(scr, tab, from){
   if(!same) premiumOpenSeq++;
   const top = same && body ? body.scrollTop : 0;
   const draft=same && tab==='premium' && $('promoInput');
-  const ae=document.activeElement, focusAct = same && ae && ovCard.contains(ae) ? ae.dataset.act : null;
+  const ae=document.activeElement, focusAct = same && scr!=='pdd' && ae && ovCard.contains(ae) ? ae.dataset.act : null;
+  if(menu.scr==='pdd')pddKeepShelf();
   const html = scr==='main' ? startHTML() : scr==='pause' ? pauseHTML()
-    : scr==='levels' ? levelPickHTML(tab) : scr==='exam' ? menuExamHTML()
+    : scr==='levels' ? levelPickHTML(tab) : scr==='pdd' ? pddHTML(tab) : scr==='exam' ? menuExamHTML()
     : scr==='profile' ? menuProfileHTML() : scr==='settings' ? menuSettingsHTML(tab) : menuHelpHTML(tab);
   showOv(html, scr==='main' ? 'main' : scr==='pause' ? 'pause' : 'panel');
   menu.scr=scr; menu.tab=tab; menu.from=from; menuSync();
+  if(scr==='pdd')pddRestoreShelf(ovCard.querySelector('.pdd-nav'));
+  const ticket=ovCard.querySelector('.ticket canvas');
+  if(ticket) pddPhoto(ticket);
+  if(scr==='pdd')pddFit();
+  if(pdd?.stillFrame&&pddSuccess(pdd.result))$('pddFrame')?.prepend(pdd.stillFrame);
   const nb=ovCard.querySelector('.mbody'); if(nb && top) nb.scrollTop=top;
   const tb=ovCard.querySelector('.mtabs'); if(tb) mtabsSync(tb);
   /* фокус — для клавиатуры: на телефоне клавиатуры нет, а рамка фокуса после тапа выглядит как залипшая кнопка */
@@ -16945,6 +18450,10 @@ function mtabsSync(tb){
   if(nb && on){ on.id='mtab-on'; nb.setAttribute('role','tabpanel'); nb.setAttribute('aria-labelledby','mtab-on'); }
 }
 function menuBack(){
+  if(ovCard.querySelector('.pdd-nav.shown'))return pddTopics(false);
+  if(menu.scr==='pdd' && menu.tab==='series')return menuGo('main');
+  if(menu.scr==='pdd' && (menu.tab==='solution'||pdd?.lesson))return menuGo('pdd','series','main');
+  if(menu.scr==='pdd' && menu.tab){ menuGo('pdd',null,'main'); return; }
   if(menu.scr==='pause'){ doAct('resume'); return; }
   if(!MENU_SECTIONS[menu.scr]) return;
   const f=menu.from;
@@ -17186,6 +18695,8 @@ function setApply(id, ix){
 /* Esc на ПК и ❚❚ в углу на телефоне. Раньше Esc открывал справку с физикой и 25 строками клавиш,
    а на телефоне всё лежало в ≡ из нижней полосы — 25 кнопок одной сеткой */
 function pauseHTML(){
+  if(pdd) return '<h1>'+esc(pdd.lesson?.title||'Кто проедет первым?')+'</h1><div class="pstack"><button data-act="resume" data-focus>Продолжить</button>'
+    +'<button class="ghost" data-act="pdd:retry">Заново</button><button class="ghost" data-act="pdd:exit">'+(pdd.lesson?'К билету':'К теме')+'</button></div>';
   const d=level.def, ex=examActive();
   if(ex && level.practice)
     return '<p class="pkick">Пауза · практика</p><h1>'+levelTitle(game.li)+'</h1><div class="pstack">'
@@ -17270,6 +18781,11 @@ function syncBlinkDom(){
 }
 /* одно место, где живут все команды: клавиатура и экранные кнопки зовут его одинаково */
 function pressKey(code){
+  const look=pdd && !pdd.preview && !paused && ['BracketLeft','BracketRight','KeyF'].includes(code);
+  if((pdd || menu.scr==='pdd') && code!=='Escape' && !look){
+    if(pdd && code==='KeyR') pddAction('retry');
+    return;
+  }
   if(payScreen && code!=='Escape') return;
   /* в редакторе игровые клавиши отключены: цифра подменяла уровень под открытым редактором,
      и он начинал править чужую площадку */
@@ -17487,7 +19003,7 @@ canvas.addEventListener('wheel',e=>{
   if(opt.camMode===CAM_FP) opt.fpFov=clamp(opt.fpFov + e.deltaY*k*0.05, 32, 92);
   else opt.dist=clamp(opt.dist + e.deltaY*k*0.012, 3.4, 22);
 },{passive:false});
-window.addEventListener('blur',()=>{ pauseLesson(); for(const k in input) input[k]=false; });
+window.addEventListener('blur',()=>{ pddPause(); pauseLesson(); for(const k in input) input[k]=false; });
 
 /* ---------- демонстрация: проигрыватель манёвра ---------- */
 const DEMOS = {
@@ -18651,7 +20167,7 @@ function rotateCopy(){
 function applyTouchMode(){
   document.body.classList.toggle('touch', MOB);
   document.body.classList.toggle('portrait', MOB && window.innerHeight>window.innerWidth);
-  if(MOB && window.innerHeight>window.innerWidth) pauseLesson();
+  if(MOB && window.innerHeight>window.innerWidth){ pddPause(); pauseLesson(); }
   /* «Во весь экран» поворачивает экран сам (lock в toggleFull) — там, где браузер это умеет: Android да,
      iPhone нет, там кнопки нет и остаётся просьба повернуть */
   const rf=$('rotFull'); if(rf) rf.hidden=!fullAvail() || isFull();
@@ -18666,11 +20182,13 @@ function bindHold(el, act){
     try{ el.setPointerCapture(e.pointerId); }catch(err){} };
   const off=(e)=>{
     if(!heldControls.delete(e.pointerId)) return;
-    if(e.type==='pointercancel') pauseLesson();
+    if(e.type==='pointercancel' || (pdd && e.type==='lostpointercapture')){ pddPause(); pauseLesson(); }
     input[act]=false; el.classList.remove('act');
     try{ el.releasePointerCapture(e.pointerId); }catch(err){} };
   el.addEventListener('pointerdown',on,{passive:false});
   el.addEventListener('pointerup',off);
+  /* После скрытия педали синтетический клик попадает в кнопку результата под пальцем. */
+  el.addEventListener('touchend',e=>{if(pdd?.result&&e.cancelable)e.preventDefault();},{passive:false});
   el.addEventListener('pointercancel',off);
   el.addEventListener('lostpointercapture',off);
 }
@@ -19026,6 +20544,7 @@ function frame(ts){
 /* симуляция одного кадра без рисования: ею живёт frame, а бот гейта practice-check проезжает
    маршрут теми же шагами — с детекторами, статистами и экзаменом, как у игрока */
 function simTick(dt){
+  if(pdd){ pddTick(dt); audioTick(dt); return; }
   if(!paused && !game.done){
     if(demo) demoStep(dt);
     /* статисты двигаются до подшагов физики: скорости ≤2 м/с, туннелирования нет.

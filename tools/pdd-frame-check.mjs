@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {listen} from './pdd-studio.mjs';
+
+const pw=createRequire(path.resolve(process.env.PW_DIR || '/tmp/pw','package.json'))('playwright-core');
+const server=await listen(0);
+const url='http://127.0.0.1:'+server.address().port;
+const browser=await pw[process.env.ENGINE||'chromium'].launch();
+const page=await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
+page.setDefaultTimeout(4000);
+const errors=[];
+page.on('pageerror',e=>errors.push(e.message));
+const button=name=>page.locator('[data-act="'+name+'"]');
+const tap=name=>button(name).tap();
+const body=()=>page.locator('#overlay').innerText();
+const sizes=[[568,320],[667,375],[740,360],[844,390],[932,430],[1280,720],[1366,768]];
+async function readable(page,selector,action){
+  const screen=page.locator(selector);
+  for(const [width,height] of sizes){
+    await page.setViewportSize({width,height});
+    const label=selector+' '+(action||'вход')+' '+width+'×'+height;
+    const state=await screen.evaluate(el=>{
+      const payment=el.matches('.ticket-pay');
+      const controls=el.querySelectorAll(payment?'.oauth,.closepay,[data-act="pay-free"]':'button:not(.mhead button,.pdd-topics)');
+      const primary=[],blocked=[],colors=new Set(),weights=new Set();
+      for(const b of controls){
+        const r=b.getBoundingClientRect();
+        if(!b.matches('.ghost,.linkbtn'))primary.push(b.dataset.act);
+        const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        if(b.disabled||r.height<40||r.top<0||r.left<0||r.right>innerWidth+1||r.bottom>innerHeight+1||
+          !b.contains(hit)||b.scrollWidth>b.clientWidth+1)blocked.push(b.dataset.act);
+      }
+      const text=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+      const clipped=[];
+      let chars=0;
+      while(text.nextNode()){
+        const node=text.currentNode,parent=node.parentElement,value=node.textContent.trim();
+        if(!value||parent.closest('.mhead,button,a,svg,.pkick,.legal,[hidden]')||!parent.getClientRects().length)continue;
+        const style=getComputedStyle(parent);
+        colors.add(style.color);
+        weights.add(style.fontWeight);
+        chars+=value.length;
+        const range=document.createRange();
+        range.selectNodeContents(node);
+        const r=range.getBoundingClientRect();
+        if(r.top<0||r.left<0||r.right>innerWidth+1||r.bottom>innerHeight+1||parseFloat(style.fontSize)<(payment?13:14))clipped.push(value);
+      }
+      const box=el.getBoundingClientRect();
+      if(el.matches('#pddFrame')&&(box.y<innerHeight*.54||box.bottom>innerHeight+1))blocked.push('Панель закрывает дорогу');
+      return {primary,blocked,chars,colors:colors.size,weights:weights.size,clipped};
+    });
+    const evidence=label+' · '+JSON.stringify(state);
+    assert.deepEqual(state.blocked,[],evidence);
+    assert.deepEqual(state.clipped,[],evidence);
+    assert.ok(state.chars>0&&state.colors<=2&&state.weights<=2,evidence);
+    if(action){
+      assert.deepEqual(state.primary,['pdd:'+action],evidence);
+      assert.ok(state.chars<=120,evidence);
+    }else{
+      assert.ok(state.chars<=180,evidence);
+      assert.deepEqual(state.primary.sort(),['auth:vk','auth:yandex'],evidence);
+      assert.equal(await screen.locator('.closepay,[data-act="pay-free"]').count(),2,evidence);
+    }
+  }
+  await page.setViewportSize({width:568,height:320});
+}
+
+try{
+  await page.goto(url);
+  await tap('menu:pdd');
+  await tap('pdd:skip');
+  await tap('pdd:select:0');
+  await tap('pdd:wheel');
+  for(const ok of [false,true]){
+    await page.evaluate(ok=>{
+      if($('pddChoices').children.length)throw Error('Повторный вопрос за рулём');
+      for(let i=0;i<1800&&!paused;i++){
+        input.fwd=!ok||i>=720;
+        simTick(1/60);
+      }
+    },ok);
+    const frame=page.locator('#pddFrame');
+    assert.equal(await frame.count(),1,'Нет стоп-кадра');
+    assert.equal(await frame.locator('article:visible').count(),0);
+    await readable(page,'#pddFrame',ok?'advance':'retry');
+    assert.equal(await frame.locator('[data-act="pdd:advance"]').count(),+ok);
+    if(!ok)assert.match(await frame.innerText(),/справа|легков/i);
+    assert.ok((await frame.innerText()).length<125);
+    await tap('pdd:details');
+    assert.match(await body(),/Только легковой/);
+    await tap('pdd:details');
+    assert.doesNotMatch(await body(),/Только легковой/);
+    if(!ok)await tap('pdd:retry');
+  }
+  await tap('pdd:advance');
+  assert.deepEqual(errors,[]);
+  console.log('✓ Стоп-кадр и короткий разбор на телефоне (@app-pdd-still-frame)');
+  const guest=await browser.newPage({viewport:{width:568,height:320},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+  const root='https://preview.invalid/';
+  const html=await (await page.request.get(url)).text();
+  await guest.route('**/*',r=>r.fulfill(r.request().url()===root?
+    {contentType:'text/html',body:html.replace('</head>','<script>window.AUTH_PROVIDERS=["vk","yandex"];window.PREMIUM_WEB=true</script></head>')}:{status:404}));
+  guest.on('pageerror',e=>errors.push(e.message));
+  for(const [mode,act] of [['skip','resume'],['wrong','mistakes'],['ok','more']]){
+    await guest.goto(root);
+    await guest.evaluate(mode=>{
+      localStorage.removeItem(pddKey());
+      pddBook=null;
+      doAct('menu:pdd');
+      for(const q of PDD_TRIAL){
+        if(mode==='skip'){doAct('pdd:skip');continue;}
+        doAct('pdd:select:'+(mode==='wrong'?(q.answer+1)%q.answers.length:q.answer));
+        doAct('pdd:wheel');
+        for(let i=0;i<1800&&!paused;i++){
+          input.fwd=i>720;
+          simTick(1/60);
+        }
+        doAct('pdd:advance');
+      }
+    },mode);
+    const primary=guest.locator('.pdd-page button[data-focus]');
+    assert.equal(await primary.count(),1,mode);
+    assert.equal(await primary.getAttribute('data-act'),'pdd:'+act);
+    await readable(guest,'#pddEnd',act);
+    const summary=await guest.locator('.pdd-page').innerText();
+    if(mode==='skip')assert.doesNotMatch(summary,/справился|пройдены/i);
+    assert.equal(await guest.locator('.pdd-page canvas[data-preview]').count(),+(mode==='ok'));
+    assert.equal(await guest.evaluate(()=>!!pddPack||!!pdd||!!payScreen),false);
+    await primary.tap();
+    if(mode==='ok'){
+      assert.match(await guest.locator('.paywall').innerText(),/149 ₽ навсегда/);
+      assert.equal(await guest.evaluate(()=>payScreen.intent.qid),'b38q13');
+      await readable(guest,'.ticket-pay');
+      await guest.locator('[data-act="pay-close"]').tap();
+      assert.equal(await primary.getAttribute('data-act'),'pdd:more');
+    }else assert.equal(await guest.evaluate(()=>pddCurrent().id),'b11q15');
+  }
+  await guest.close();
+  assert.deepEqual(errors,[]);
+  console.log('✓ Продолжение после пропусков, ошибок и успеха (@app-pdd-next-step)');
+  console.log('✓ Текст и кнопки на семи размерах экрана (@app-pdd-readable)');
+  if(browser.browserType().name()==='chromium'){
+    const cdp=await page.context().newCDPSession(page);
+    await page.setViewportSize({width:740,height:360});
+    await page.evaluate(()=>localStorage.removeItem(pddKey()));
+    await page.reload();
+    await tap('menu:pdd');
+    for(const action of ['advance','retry']){
+      await tap('pdd:select:'+await page.evaluate(()=>pddCurrent().answer));
+      await tap('pdd:wheel');
+      const {x,y,width,height}=await page.locator('[data-hold="fwd"]').boundingBox();
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]});
+      await page.evaluate(()=>{
+        if(!input.fwd)throw Error('Педаль не нажата');
+        for(let i=0;i<1200&&!paused;i++){
+          simTick(1/60);
+          if(i%20===0&&!pdd.stillFrame)render(0);
+        }
+      });
+      const next=button('pdd:'+action);
+      await next.waitFor({state:'visible'});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      assert(await next.isVisible(),'Отпускание педали нажало '+action);
+      if(action==='advance')assert.equal(await page.locator('#pddFrame canvas').count(),1);
+      await next.tap();
+      assert.equal(await page.locator('#pddFrame').isVisible(),false);
+      assert.equal(await page.evaluate(()=>pddCurrent().id),'b12q15');
+      assert.equal(await page.evaluate(()=>paused),action==='advance');
+    }
+    assert.deepEqual(errors,[]);
+    console.log('✓ Для продолжения и повтора требуется новый тап (@app-pdd-release-pedal)');
+  }
+}finally{
+  await browser.close();
+  server.close();
+}

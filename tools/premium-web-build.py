@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+import subprocess
 from pathlib import Path
 
 FIRST_PAID_INDEX = 10
@@ -109,7 +110,9 @@ def split_premium(source):
     )
     private_levels = ',\n'.join(value for _, value in paid_levels)
     private_demos = ',\n'.join(value for match, value in demos if int(match['number']) >= FIRST_PAID_INDEX)
-    private_js = f'installPremiumLevels([\n{private_levels}\n], {{\n{private_demos}\n}});\n'
+    tools = Path(__file__).parent
+    pack = subprocess.check_output(['node', tools / 'pdd-series.mjs', '--pack'], text=True)
+    private_js = f'installPremiumLevels([\n{private_levels}\n], {{\n{private_demos}\n}}, {pack});\n'
     return public_html, private_js, json.dumps(names, ensure_ascii=False) + '\n'
 
 

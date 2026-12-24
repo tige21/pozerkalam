@@ -882,6 +882,421 @@ let offerViewA = [], offerClickA = [];
     fs.rmdirSync(dir);
   }
   const auth = ['vk', 'yandex'];
+  async function checkSeriesEvent(page,name,id){
+    const events=await rbEvents(page,name);
+    check('событие по выбранному вопросу (@app-pdd-topic-pay)',events.length===1 && events[0].via==='pdd' &&
+      events[0].topic==='series' && events[0].trial==='priority' && events[0].id===id && events[0].mode==='drive',
+      JSON.stringify({name,id,events}));
+  }
+  for(const flow of ['direct','purchase','cancel','late','guest-cancel']){
+    const st={paymentAccess:'public',protectedScript:protectedBuild.script,ent:['direct','late'].includes(flow)?[{product:'premium'}]:[]};
+    let release;
+    if(flow==='late')st.protectedWait=new Promise(resolve=>{release=resolve;});
+    const guest=flow==='guest-cancel';
+    const {ctx,page,apiCalls,errors}=await openGame({auth,protectedBuild,api:mockApi(st),storage:guest?{}:LOGGED});
+    try{
+      const loads=()=>apiCalls.filter(c=>c.path==='/premium/levels/test').length;
+      const tap=a=>page.locator('#overlay [data-act="'+a+'"]').click({timeout:4000});
+      if(!guest)await page.waitForFunction(()=>!!acct && !syncBusy && !!acctAccess);
+      await tap('menu:pdd');
+      if(guest)await tap('pdd:skip');
+      await page.locator('.pdd-nav details:has([data-act="pdd:jump:scooter"]) summary').click();
+      await tap('pdd:jump:scooter');
+      if(guest){
+        await tap('auth:vk');await page.waitForURL(/id\.vk\.ru/);
+        await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+        await page.waitForFunction(()=>!!acct && payScreen?.intent.qid==='scooter');
+        await tap('pay-close');
+        check('после входа и отмены остались пропуск и выбранный билет (@app-pdd-topic-pay)',!loads()&&await page.evaluate(()=>
+          pddCurrent()?.id==='b12q15'&&pddProgress().skipped?.includes('b11q15')&&!pddProgress().passed?.length));
+        continue;
+      }
+      if(flow==='late'){
+        if(!await page.locator('[data-act="pdd:jump:b12q15"]').isVisible())await page.locator('.pdd-nav details:has([data-act="pdd:jump:b12q15"]) summary').click();
+        await tap('pdd:jump:b12q15');
+        release();await page.waitForTimeout(300);
+        check('текущий выбор важнее запоздалой загрузки (@app-pdd-topic-pay)',loads()===1&&await page.evaluate(()=>pddCurrent().id==='b12q15'&&!pddPack));
+        continue;
+      }
+      if(flow==='cancel'||flow==='purchase'){
+        await checkSeriesEvent(page,'pdd_locked','scooter');
+        await checkSeriesEvent(page,'paywall_view','scooter');
+        check('закрытый билет до оплаты (@app-pdd-topic-pay)',!loads()&&!st.creates&&await page.evaluate(()=>!pddPack && payScreen?.intent.qid==='scooter'));
+        if(flow==='cancel'){
+          await tap('pay-close');
+          await checkSeriesEvent(page,'paywall_close','scooter');
+          check('отмена возвращает на вопрос (@app-pdd-topic-pay)',await page.evaluate(()=>!pddPack&&!payScreen&&pddCurrent().id==='b11q15'));
+          continue;
+        }
+        await Promise.all([page.waitForURL(/auth\.robokassa\.ru/),tap('pay-buy')]);
+        st.paid=true;st.ent=[{product:'premium'}];
+        await page.goto(PAGE+'?InvId=777');
+      }
+      await page.waitForFunction(()=>pddCurrent()?.id==='scooter' && !!ovCard.querySelector('.series canvas'),null,{timeout:5500});
+      if(flow==='purchase')await checkSeriesEvent(page,'purchase_ok','scooter');
+      check('точный вопрос и право (@app-pdd-topic-pay)',loads()===1 && (st.creates||0)===+(flow==='purchase') &&
+        await page.evaluate(()=>pddPaid()&&!payScreen&&!pddProgress().passed?.length),flow);
+      await page.reload();await page.waitForFunction(()=>!!acct&&!syncBusy&&!!acctAccess);
+      await tap('menu:pdd');
+      await page.waitForFunction(()=>pddCurrent()?.id==='scooter',null,{timeout:5500});
+      check('продолжение платного вопроса (@app-pdd-topic-pay)',!realErrors(errors).length && loads()===2,flow);
+      if(flow==='direct'){
+        await page.setViewportSize({width:568,height:320});
+        const overflow=await page.evaluate(()=>{
+          const bad=[],before=JSON.stringify(pddProgress());
+          for(const q of pddItems()){
+            pddGo(q.id);
+            for(const step of ['question','solution']){
+              if(step==='solution')doAct('pdd:select:'+((q.answer+1)%q.answers.length));
+              for(const el of ovCard.querySelectorAll('.choices button,.paper h2,.pdd-mark,.paper p,[data-act="pdd:wheel"],[data-act="pdd:skip"]')){
+                const b=el.getBoundingClientRect();
+                if(b.bottom>innerHeight || b.right>innerWidth || b.x<0 || b.y<0)bad.push(q.id+' '+step);
+              }
+            }
+          }
+          localStorage.setItem(pddKey(),before);
+          pddBook=null;
+          pddGo('scooter');
+          return bad;
+        });
+        check('билеты и разбор помещаются на узком экране (@app-pdd-feedback)',!overflow.length,JSON.stringify(overflow));
+        await page.setViewportSize({width:1280,height:720});
+        if(!await page.locator('[data-act="pdd:jump:green"]').isVisible())await page.locator('.pdd-nav details:has([data-act="pdd:jump:green"]) summary').click();
+        await tap('pdd:jump:green');await tap('pdd:skip');
+        await page.reload();await page.waitForFunction(()=>!!acct&&!syncBusy&&!!acctAccess);
+        await tap('menu:pdd');
+        check('после последнего пропуска сохранились итоги всей серии (@app-pdd-topic-pay)',
+          /0 из 100/.test(await ovText(page))&&await page.evaluate(()=>pddProgress().skipped.includes('green')));
+        if(await page.locator('[data-act="pdd:resume"]').isVisible()){
+          await tap('pdd:resume');
+          check('возврат к первому непройденному вопросу (@app-pdd-topic-pay)',await page.evaluate(()=>pddCurrent()?.id==='b11q15'));
+        }
+      }
+    }finally{release?.();await ctx.close();}
+  }
+  for(const flow of ['guest','owner','buy','restore','denied','login']){
+    const guest=['guest','login'].includes(flow);
+    const st={paymentAccess:'public',protectedScript:protectedBuild.script,
+      ent:['owner','denied'].includes(flow)?[{product:'premium'}]:[]};
+    const key='pz_pdd_1_'+(guest?'guest':'user_acc123456789');
+    const storage={...(guest?{}:LOGGED),[key]:JSON.stringify({version:1,first:{},last:{},passed:['b11q15','b12q15']})};
+    const {ctx,page,apiCalls,errors}=await openGame({auth,protectedBuild,api:mockApi(st),storage});
+    try{
+      const loads=()=>apiCalls.filter(c=>c.path==='/premium/levels/test').length;
+      const tap=a=>page.locator('#overlay [data-act="'+a+'"]').click({timeout:4000});
+      const wait=fn=>page.waitForFunction(fn,null,{timeout:5500});
+      if(!guest)await wait(()=>!!acct && !syncBusy && !!acctAccess);
+      if(flow==='denied')st.ent=[];
+      await tap('menu:pdd');
+      if(!['owner','denied'].includes(flow)){
+        check('цена после пары (@app-pdd-series-access)',!loads()&&!st.creates&&/149 ₽/.test(await ovText(page)),flow);
+        await tap('pdd:more');
+        await wait(()=>payScreen?.intent.topic==='series');
+        await checkSeriesEvent(page,'paywall_view','b38q13');
+        const offer=await page.locator('.paywall').innerText();
+        check('цена и выбранный следующий вопрос (@app-pdd-series-access)',await page.evaluate(()=>payScreen.intent.qid==='b38q13') &&
+          /38\D+13/.test(offer)&&/149 ₽ навсегда/.test(offer)&&/98\s+вопрос/.test(offer)&&/85\s+заезд/.test(offer)&&/13\s+разбор/.test(offer)&&!/Уровни 11/.test(offer),offer);
+        if(flow==='guest'){
+          await tap('pay-close');
+          check('отмена без доступа (@app-pdd-series-access)',!loads()&&!st.creates&&await page.evaluate(()=>!pddPack&&!payScreen&&!pddCurrent()&&menu.tab==='series'));
+          continue;
+        }
+        if(flow==='buy'){
+          await Promise.all([page.waitForURL(/auth\.robokassa\.ru/),tap('pay-buy')]);
+          st.paid=true;st.ent=[{product:'premium'}];
+          await page.goto(PAGE+'?InvId=777');
+        }else if(flow==='restore'){
+          st.ent=[{product:'premium'}];
+          await tap('pay-restore');
+        }else{
+          await tap('auth:vk');await page.waitForURL(/id\.vk\.ru/);
+          st.ent=[{product:'premium'}];
+          await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+        }
+      }
+      if(flow==='denied'){
+        await wait(()=>!!payScreen);
+        await tap('pay-close');
+        check('отзыв права (@app-pdd-series-access)',loads()===1&&await page.evaluate(()=>!pddPaid()&&!pddCurrent()&&!pddPack));
+        continue;
+      }
+      await wait(()=>pddCurrent()?.id==='b38q13' && !!ovCard.querySelector('.series canvas'));
+      if(flow==='buy'||flow==='restore')await checkSeriesEvent(page,flow==='buy'?'purchase_ok':'purchase_restore','b38q13');
+      check('покупка продолжает билеты (@app-pdd-series-access)',loads()===1 && (st.creates||0)===+(flow==='buy') &&
+        await page.evaluate(()=>menu.tab==='series'&&!level.practice && !payScreen && pddPaid() && pddPack.version===3 && typeof pddPack.course==='function' && typeof pddPack.route==='function'),flow);
+      if(flow!=='owner')continue;
+      const completed=await page.evaluate(()=>{
+        const ids=[];
+        for(const q of [...pddPack.items.filter(q=>q.scene&&q.scene.kind!=='route'),...pddPack.extras]){
+          pddGo(q.id);
+          if(pddCurrent()!==q || !ovCard.querySelector('.series canvas'))throw Error('Карточка '+q.id);
+          doAct('pdd:select:'+q.answer);
+          doAct('pdd:wheel');
+          if(paused || pdd?.lesson!==q || opt.camMode!==CAM_FP || pdd.preview)throw Error('Салон '+q.id);
+          const kind=q.scene.kind;
+          if(kind==='yard'&&(level.actors.length!==3||!level.actors.some(o=>o.riding)))throw Error('Во дворе пропал участник');
+          if(['gate','rail','give','nearZebra','dropRail','stop','ped','scooter','red','yard','curb'].includes(q.id)){
+            for(let i=0;i<800&&!paused;i++){input.fwd=true;input.back=false;simTick(1/60);}
+            const expected={yard:'early',curb:'late',gate:'close',rail:'close',give:'line',nearZebra:'close',dropRail:'late',stop:'missed',ped:'ped',scooter:'ped',red:'red'};
+            if(pdd.result!==expected[q.id]||ovCard.querySelector('[data-act="pdd:advance"]'))throw Error(q.id+' ошибка '+pdd.result);
+            doAct('pdd:retry');
+          }
+          if(kind==='rail' && !level.rend.some(o=>o.kind==='pddRail'&&o.gate===(q.id==='gate')))throw Error('Переезд');
+          if(q.id==='scooter' && !level.actors[0]?.scooter)throw Error('Нет самоката');
+          if(kind==='cross' && level.actors[0].kind!==(q.scene.vehicle||'truck'))throw Error('Транспорт '+q.id);
+          for(let i=0;i<2000&&!paused;i++){
+            const d=pdd.engine.left();
+            input.back=kind==='cross'?level.city.crossing.yield&&!pddClear():
+              kind==='rail'?d<=18:kind==='yard'?d<=11&&!pdd.ready:kind==='give'?d<=10&&!pdd.ready:
+              kind==='nearZebra'?d<=18:(kind==='curb'||kind==='dropRail')?d<=9.5:kind==='stop'?d<=9.5&&!pdd.stopped:
+              (kind==='red'||kind==='ped') && game.t<10;
+            input.fwd=!input.back;
+            simTick(1/60);
+          }
+          if(!ovCard.querySelector('[data-act="pdd:advance"]'))throw Error(q.id+' '+pdd.result+' '+pdd.engine.left());
+          doAct('pdd:advance');
+          ids.push(q.id);
+        }
+        return ids;
+      });
+      check('переезды, остановки и дополнительные заезды (@app-pdd-series-access)',completed.length===13 && ['gate','rail','nearZebra','dropRail','yard','curb'].every(id=>completed.includes(id)) && !realErrors(errors).length && loads()===1 &&
+        await page.evaluate(()=>!pddCurrent() && !pdd && !payScreen),JSON.stringify({completed,errors:realErrors(errors)}));
+    }finally{await ctx.close();}
+  }
+  async function pddJourney(flow){
+    const guest=['guest','login','popup'].includes(flow);
+    const st={paymentAccess:flow==='closed'?'closed':'public', protectedScript:protectedBuild.script};
+    let release;
+    if(flow==='late') st.protectedWait=new Promise(resolve=>{ release=resolve; });
+    if(['owner','late','denied','popup'].includes(flow)) st.ent=[{product:'premium'}];
+    if(flow==='promo') st.promo={LOCAL:{tag:'test'}};
+    const mock=mockApi(st);
+    const api=async call=>{
+      if(flow==='refused' && call.path==='/premium/levels/test') return {status:403,json:{}};
+      if(flow==='offline' && call.path==='/pay/create') return {offline:true};
+      return mock(call);
+    };
+    const init=flow==='popup'?()=>Object.defineProperty(navigator,'standalone',{value:true}):null;
+    const {ctx,page,apiCalls,errors}=await openGame({auth,protectedBuild,api,init,storage:guest?{}:LOGGED});
+    try{
+      const loads=()=>apiCalls.filter(c=>c.path==='/premium/levels/test').length;
+      const button=a=>page.locator('#overlay [data-act="'+a+'"]');
+      const tap=a=>button(a).click({timeout:5000});
+      const wait=fn=>page.waitForFunction(fn,null,{timeout:6500});
+      if(flow==='frame'){
+        const host=await ctx.newPage();
+        await host.setContent('<iframe src="'+PAGE+'"></iframe>');
+        const frame=host.frameLocator('iframe');
+        await frame.locator('[data-act="menu:pdd"]').click();
+        const free=frame.locator('[data-act="pdd:select:0"]');
+        check('в рамке тема доступна без кассы (@acct-pdd-denied)',await free.isVisible()
+          && !(await frame.locator('[data-act="pdd:practice"]').count()) && !loads() && !st.creates);
+        return;
+      }
+      if(!guest) await wait(()=>!!acct && !syncBusy && !!acctAccess);
+      await tap('menu:pdd'); await tap('pdd:priority');
+      const before=async()=>!await button('pdd:practice').count() && !/₽|Премиум|№ 31/.test(await ovText(page)) &&
+        !loads() && !st.creates && await page.evaluate(()=>!payScreen && !level.practice);
+      if(flow==='legacy' || flow==='oldpaid'){
+        if(flow==='oldpaid'){ st.paid=true; st.ent=[{product:'premium'}]; }
+        await page.evaluate(()=>sessionStorage.setItem('pz_pay',JSON.stringify({owner:acct.id,inv:777,via:'pdd',mode:'practice',li:levelAt(31),topic:'card'})));
+        await page.goto(PAGE+'?InvId=777');
+        if(flow==='legacy'){
+          await wait(()=>!!payScreen?.pending);
+          await tap('pay-close');
+          check('старый возврат на бесплатный билет (@acct-pdd-legacy)',await before() &&
+            await page.evaluate(()=>document.activeElement?.dataset.act==='pdd:pick:first'));
+        }else{
+          await wait(()=>game.li===30 && !!level.practice);
+          check('подтверждённая покупка из старой карточки (@acct-pdd-legacy)',loads()===1 && !st.creates && await page.evaluate(()=>paused && !game.moved));
+        }
+        return;
+      }
+      await page.evaluate(()=>doAct('pdd:practice'));
+      check('до ответа нет предложения (@acct-pdd-result-only)',await before(),flow);
+      await tap('pdd:pick:yield');
+      if(flow==='events'){
+        await page.evaluate(()=>{for(let n=0;n<900 && !paused;n++) simTick(1/60);});
+        await tap('pdd:replay');
+        await page.evaluate(()=>{game.t=13; simTick(1/60);});
+        await tap('pdd:solo');
+        const events=name=>rbEvents(page,'pdd_'+name);
+        const shown=await events('preview');
+        check('показ и отказ без попыток (@an-pdd-drive)',(await events('ticket')).length===1 &&
+          shown.map(e=>e.outcome).join()==='complete,fallback' && (await events('drive_open')).length===1 &&
+          !(await events('drive_start')).length && !(await events('attempt')).length,JSON.stringify(shown));
+        await page.keyboard.down('KeyS');
+        await page.evaluate(()=>{for(let n=0;n<480;n++) simTick(1/60);});
+        await page.keyboard.up('KeyS');
+        const starts=await events('drive_start');
+        check('первый тормоз без газа (@an-pdd-drive)',starts.length===1 && starts[0].stage==='a' && starts[0].pedal==='brake'
+          && !(await events('attempt')).length,JSON.stringify(starts));
+        return;
+      }
+      await page.locator('#pddDrive').click();
+      const drive=()=>page.evaluate(()=>{
+        input.fwd=true;
+        for(let n=0;n<480 && !paused;n++) simTick(1/60);
+      });
+      await drive();
+      await tap('pdd:b'); await drive();
+      await tap('pdd:q');
+      check('до проверки нет предложения (@acct-pdd-result-only)',await before(),flow);
+      await tap('pdd:answer:right');
+      if(flow==='restart'){
+        await tap('pdd:again');
+        await page.evaluate(()=>{menu.tab='result';doAct('pdd:practice'); openLevel(levelAt(31),'pdd','practice');});
+        check('прошлый итог не открывает заезд (@acct-pdd-result-only)',await before());
+        return;
+      }
+      if(flow==='free'){
+        await page.evaluate(()=>{menuGo('pdd','result','main');resize();});
+        const signals=await page.evaluate(()=>window.__rb.filter(e=>e[0]==='event').map(e=>e[1]));
+        const count=name=>signals.filter(n=>n===name).length;
+        const shown=await rbEvents(page,'pdd_preview');
+        const inputs=await rbEvents(page,'pdd_drive_start');
+        check('пропуск и два проезда (@an-pdd-drive)',count('pdd_ticket')===1 && shown.length===1 && shown[0].outcome==='skipped' &&
+          count('pdd_drive_open')===2 && inputs.map(e=>e.stage+e.pedal).join()==='agas,bgas',JSON.stringify({shown,inputs}));
+        check('тема не даёт побед и стартов (@an-pdd-trial)',count('pdd_open')===1 && count('pdd_attempt')===2
+          && count('pdd_answer')===1 && count('pdd_complete')===1 && !count('level_win') && !count('level_start') && !count('purchase_ok'),JSON.stringify(signals));
+      }
+      if(process.env.PDD_SHOTS && ['guest','free'].includes(flow))
+        await page.screenshot({path:path.join(process.env.PDD_SHOTS,'site-'+flow+'.png')});
+      const link=button('pdd:practice');
+      const available=await link.isVisible(), price=available && /149\s*₽/.test(await link.innerText());
+      if(flow==='closed'){
+        await page.evaluate(()=>openLevel(levelAt(31),'pdd','practice'));
+        check('продажа выключена (@acct-pdd-denied)',!price && !loads() && !st.creates && await button('pdd:a').isVisible());
+        return;
+      }
+      if(!available) throw Error('Нет кнопки практики № 31, '+flow);
+      if(flow==='owner') check('название заезда (@acct-pdd-result-only)',(await link.innerText()).includes('Открыть заезд № 31'));
+      if(flow==='denied') st.ent=[];
+      await tap('pdd:practice');
+      if(flow==='lost'){
+        await page.evaluate(()=>{localStorage.removeItem(pddKey()); pddBook=null;});
+        await tap('pay-free');
+        check('потерянный итог (@acct-pdd-legacy)',await before() && await button('pdd:pick:first').isVisible());
+        return;
+      }
+      if(['free','guest','owner'].includes(flow)){
+        const visits=await rbEvents(page,'pdd_practice');
+        check('переход к практике (@an-pdd-entry)',visits.length===1 && visits[0].entry==='result'
+          && visits[0].access===+(flow==='owner') && visits[0].via==='pdd',JSON.stringify(visits));
+      }
+      if(flow==='late'){
+        await tap('pdd:a'); release(); await page.waitForTimeout(500);
+        check('поздняя загрузка не прерывает повтор (@acct-pdd-stale)',loads()===1 && await page.evaluate(()=>pdd?.stage==='a' && !paused && !level.practice));
+        return;
+      }
+      if(flow==='denied'){
+        await wait(()=>!!payScreen);
+        await tap('pay-free');
+        check('отзыв права возвращает тему (@acct-pdd-denied)',loads()===1 && await page.evaluate(()=>!level.practice && menu.scr==='pdd'));
+        return;
+      }
+      if(flow==='guest'){
+        check('цена до входа, нет запроса практики (@acct-pdd-guest)',price && !loads() && !st.creates &&
+          await page.evaluate(()=>!acct && payScreen?.intent.li===30 && payScreen.intent.mode==='practice' && !ovCard.querySelector('[data-act="pay-buy"]')));
+      }
+      if(flow==='login'){
+        await page.evaluate(()=>localStorage.setItem('pz_pdd_1_user_acc123456789',JSON.stringify({version:1,first:{a:'safe'},last:{a:'safe'}})));
+        await tap('auth:vk'); await page.waitForURL(/id\.vk\.ru/);
+        await page.goto(PAGE+'#auth=SID_'+'a'.repeat(30));
+        await wait(()=>!!acct && !!payScreen);
+      }
+      if(flow==='offline'){
+        await tap('pay-buy');
+        await wait(()=>!!payScreen && !payAction);
+        await tap('pay-free');
+        check('при сбое сети можно повторить бесплатно (@acct-pdd-back)',!loads() && !st.creates
+          && await button('pdd:a').isVisible() && !(await rbEvents(page,'purchase_ok')).length);
+        return;
+      }
+      if(flow==='popup') await tap('auth:vk');
+      if(flow==='promo'){
+        await tap('promo-open');
+        await page.locator('#promoInput').fill('LOCAL');
+        await tap('promo-go');
+      }
+      if(flow==='switch'){
+        await page.evaluate(()=>authDrop('','changed'));
+        await tap('pay-close');
+        check('после выхода нет чужой цели (@acct-pdd-return)',!loads() && await page.evaluate(()=>!acct && menu.scr!=='pdd' && !payScreen));
+        return;
+      }
+      if(flow==='tamper'){
+        st.paid=true; st.ent=[{product:'premium'}];
+        await page.evaluate(()=>sessionStorage.setItem('pz_pay',JSON.stringify({owner:acct.id,inv:777,via:'pdd',mode:'practice',li:22})));
+        await page.goto(PAGE+'?InvId=777');
+        await wait(()=>!!acct && !syncBusy && !!acctAccess);
+        check('подменённый маршрут не загружается (@acct-pdd-return)',!loads() && await page.evaluate(()=>!level.practice && !payScreen));
+        return;
+      }
+      if(flow==='refused'){
+        st.ent=[{product:'premium'}];
+        await tap('pay-restore');
+        await wait(()=>!!payScreen && !payAction);
+        await page.waitForTimeout(300);
+        await tap('pay-free');
+        check('отказ после восстановления возвращает к теме (@acct-pdd-denied)',loads()===1 && await page.evaluate(()=>menu.scr==='pdd' && !level.practice));
+        return;
+      }
+      if(flow==='buy'||flow==='cancel'){
+        await Promise.all([page.waitForURL(/auth\.robokassa\.ru/),page.evaluate(()=>{doAct('pay-buy');doAct('pay-buy');})]);
+        if(flow==='buy'){ st.paid=true; st.ent=[{product:'premium'}]; }
+        await page.goto(PAGE+'?InvId=777');
+        if(flow==='cancel') await wait(()=>!!payScreen?.pending);
+      }
+      if(flow==='restore'){ st.ent=[{product:'premium'}]; await tap('pay-restore'); }
+      if(['owner','restore','buy','popup','promo'].includes(flow)){
+        await wait(()=>game.li===30 && !!level.practice);
+        const brief=await page.evaluate(()=>paused && !game.moved && ovCard.querySelectorAll('[data-act="brief"]').length===1);
+        if(process.env.PDD_SHOTS && flow==='buy')
+          await page.screenshot({path:path.join(process.env.PDD_SHOTS,'paid-brief.png')});
+        await tap('brief');
+        const ok=brief && loads()===1 && !realErrors(errors).length && await page.evaluate(()=>!paused && game.li===30 && !!level.practice);
+        const starts=(await rbEvents(page,'level_start')).filter(e=>e.li===31);
+        const paid=await rbEvents(page,'purchase_ok');
+        const via={owner:'pdd',buy:'purchase',restore:'restore',promo:'promo',popup:'login'}[flow];
+        check('источник практики и подтверждение покупки (@an-pdd-paid)',starts.length===1 && starts[0].via===via
+          && starts[0].pdd_source==='result' && paid.length===+(flow==='buy') && (!paid.length || paid[0].via==='pdd'),JSON.stringify({flow,starts,paid}));
+        if(flow==='buy') check('один счёт, один бриф (@acct-pdd-buy)',ok && st.creates===1);
+        else check('практика без покупки (@acct-pdd-owner)',ok && !st.creates,flow);
+        return;
+      }
+      if(flow==='guest') await page.keyboard.press('Escape');
+      else if(flow==='back') await page.goBack();
+      else await tap(flow==='free'?'pay-free':'pay-close');
+      await wait(()=>!payScreen && menu.scr==='pdd');
+      const state=await page.evaluate(()=>({focus:document.activeElement?.dataset.act,result:menu.tab==='result',practice:!!level.practice}));
+      const ok=!state.practice && !loads() && state.result && state.focus==='pdd:practice';
+      if(flow==='login'){
+        const personal=await page.evaluate(()=>JSON.parse(localStorage.getItem(pddKey())));
+        check('при входе сохраняется прежний успех аккаунта (@acct-pdd-return)',personal.first.a==='safe' && personal.last.a==='safe');
+      }
+      const returns=await rbEvents(page,'pdd_return');
+      check('единственный возврат (@an-pdd-entry)',returns.length===1 && returns[0].entry==='result'
+        && !(await rbEvents(page,'purchase_ok')).length,JSON.stringify(returns));
+      if(flow==='free'){
+        if(process.env.PDD_SHOTS) await page.screenshot({path:path.join(process.env.PDD_SHOTS,'back-focus.png')});
+        await page.evaluate(()=>{doAct('pdd:q');doAct('pdd:answer:right');});
+        const repeated=await rbEvents(page,'pdd_complete');
+        await page.evaluate(()=>{menuGo('main');doAct('menu:pdd');doAct('pdd:priority');doAct('pdd:q');doAct('pdd:answer:right');});
+        const immediate=await rbEvents(page,'pdd_answer');
+        check('возврат через меню после подсказки не считается самостоятельным (@an-pdd-trial)',
+          immediate.length===3 && !immediate[2].independent && !immediate[2].returning,JSON.stringify(immediate));
+        await page.reload(); await tap('menu:pdd'); await tap('pdd:priority');
+        await page.evaluate(()=>{doAct('pdd:q');doAct('pdd:answer:right');});
+        const answers=await rbEvents(page,'pdd_answer');
+        check('проверка при повторном визите (@an-pdd-trial)',repeated.length===1 && answers.length===1
+          && answers[0].returning===1 && answers[0].independent===1 && answers[0].answer==='right',JSON.stringify(answers));
+      }
+      if(flow==='login'||flow==='cancel') check('возврат после перенаправления (@acct-pdd-return)',ok,JSON.stringify({flow,state}));
+      else check('отказ возвращает прежний экран (@acct-pdd-back)',ok,JSON.stringify({flow,state}));
+    }finally{ release?.(); await ctx.close(); }
+  }
+  for(const flow of ['guest','free','back','login','buy','cancel','owner','restore','late','denied','closed','popup','switch','tamper','refused','promo','offline','frame','restart','legacy','oldpaid','lost','events']) await pddJourney(flow);
   {
     const { ctx, page, apiCalls, errors } = await openGame({ auth, protectedBuild, api: mockApi({}) });
     await page.locator('[data-act="play"]').click();

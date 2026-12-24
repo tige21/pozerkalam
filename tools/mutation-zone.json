@@ -9,7 +9,7 @@
     "cityPathNodes", "cityRoute", "lightPhase", "lightStops",
     "trafPath", "trafPose", "trafSpeed", "trafBlock", "trafConflict", "trafLight",
     "trafficGap", "carExtent", "trafKey",
-    "violationsTick", "examPenalty",
+    "violationsTick", "examPenalty", "pddConflict",
     "entitled", "levelLocked"
   ],
   "constants": [

@@ -33,6 +33,18 @@ async function start(width=844, saved={}, level=null, premium=false){
     window.goals=[];
   }, saved);
   await page.goto(url);
+  if(level==='after-ticket'){
+    const tap=act=>page.locator('[data-act="'+act+'"]').tap();
+    await tap('menu:pdd');
+    if(await page.locator('[data-act="pdd:topics"]').isVisible())await tap('pdd:topics');
+    await tap('pdd:priority');
+    await tap('pdd:pick:yield');
+    await page.locator('#pddDrive').tap();
+    await page.evaluate(()=>pddPause());
+    await tap('pdd:exit');
+    await tap('back');
+    level=null;
+  }
   if(level===null) await page.locator('[data-act="play"]').click();
   else await page.evaluate(i=>openLevel(i,'pick'),level);
   await page.waitForTimeout(420);
@@ -68,6 +80,10 @@ await check('первый заезд не прерывается предлож�
 });
 
 await check('старт с помощью (@app-first-drive-start)',async()=>{
+  const after=await start(568,{},'after-ticket');
+  assert.equal(await after.locator(gear+'.drive-cue').count(),1);
+  assert.equal(await after.locator('.tdrive .drive-cue').count(),0);
+  await after.context().close();
   const p=await start();
   assert.deepEqual(await p.evaluate(()=>[game.li,paused,car.sel,!!document.querySelector('#thelp.on')]),[6,false,'P',false]);
   assert.match(await p.locator('#coach').innerText(),/нажми D/i);

@@ -165,6 +165,35 @@ await guard('app-novice-premium-quiet',async()=>{
 });
 
 /* ---------- разделы и «Назад» ---------- */
+await guard('app-menu-focus', async () => {
+  const issues = [];
+  for (const [width,height] of [[1280,720],[844,390],[667,375],[568,320]]) {
+    const p = await open({width,height},{touch:width<1000});
+    const result = await p.locator('.mm-col > button').evaluateAll(buttons=>{
+      const first=buttons.slice(0,4), modes=first.slice(1,3);
+      return {
+        order:first.map(b=>b.dataset.act).join(),
+        labels:modes.map(b=>b.querySelector('span')?.innerText).join(),
+        highlighted:modes.every(b=>getComputedStyle(b).background!==getComputedStyle(first[3]).background),
+        fit:modes.every(b=>{
+          const r=b.getBoundingClientRect();
+          return r.top>=0 && r.bottom<=innerHeight && b.scrollWidth<=b.clientWidth+1 &&
+            document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===b;
+        })
+      };
+    });
+    if (result.order!=='play,menu:pdd,menu:exam,menu:levels' || !result.fit || !result.highlighted ||
+        !/^2 бесплатно,готовность 0\s*%$/.test(result.labels)) issues.push([width,result]);
+    for (const mode of ['pdd','exam']) {
+      await p.locator('.mm-col [data-act="menu:'+mode+'"]').click({timeout:2500});
+      if ((await state(p)).scr!==mode) issues.push([width,mode]);
+      await p.locator('#overlay [data-act="back"]').click({timeout:2500});
+    }
+    await p.close();
+  }
+  check('билеты и экзамен выделены сразу после «Играть» (@app-menu-focus)', !issues.length, JSON.stringify(issues));
+});
+
 await guard('app-menu-sections', async () => {
   const p = await open({ width: 1280, height: 720 });
   const bad = [];
