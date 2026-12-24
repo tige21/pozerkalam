@@ -51,6 +51,12 @@ for (const vp of [{width:1920,height:1080},{width:1440,height:900},{width:1440,h
   say(!m.glued, `${vp.width}x${vp.height}: слова в заголовках не слиплись`);
   say(!m.overflow, `${vp.width}x${vp.height}: шапка не переполнена`);
   say(m.road, `${vp.width}x${vp.height}: перекрёсток виден целиком`);
+  say(await pg.locator('.practice a[href="/pdd/"]').count()===1, 'из блока тренировок доступен разбор ПДД');
+  await pg.goto(base+'/pdd/');
+  await pg.evaluate(()=>document.fonts.ready);
+  say(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), `${vp.width}x${vp.height}: разбор без горизонтальной прокрутки`);
+  say(await pg.locator('article a[href="/play/?mode=pdd"]').count()===2, 'оба входа из разбора ведут в билеты');
+  say(await pg.locator('article button, article canvas, article iframe, article form').count()===0, 'на странице разбора нет копии игры');
   await pg.goto(base+'/metodika/',{waitUntil:'networkidle'});
   const street=await pg.evaluate(()=>{
     const cv=document.querySelector('.hero-canvas'), g=cv.getContext('2d');
@@ -134,7 +140,7 @@ const sitemap=readFileSync(new URL('./dist/sitemap.xml',import.meta.url),'utf8')
 const stories=[...sitemap.matchAll(/<loc>https:\/\/pozerkalam\.space(\/stati\/[^/]+\/)<\/loc>/g)].map(m=>m[1]).sort();
 say(stories.length>=3&&sitemap.includes('<loc>https://pozerkalam.space/stati/</loc>'),'раздел и статьи есть в карте сайта');
 const titles=new Set(), descriptions=new Set();
-for (const url of ['/','/metodika/','/avtoshkolam/','/stati/',...stories]) {
+for (const url of ['/','/metodika/','/avtoshkolam/','/pdd/','/stati/',...stories]) {
   const ctx=await br.newContext({viewport:{width:1440,height:900}}); const pg=await ctx.newPage();
   const r=await pg.goto(base+url,{waitUntil:'networkidle'});
   await pg.evaluate(()=>window.scrollTo(0,document.body.scrollHeight)); await pg.waitForTimeout(500);
@@ -146,13 +152,13 @@ for (const url of ['/','/metodika/','/avtoshkolam/','/stati/',...stories]) {
   }));
   say(r.status()===200, `${url} → 200`);
   say(await pg.locator('footer.site a[href="/stati/"]').count()===1, `${url}: есть вход в статьи`);
+  const canonical='https://pozerkalam.space'+url;
+  say(await pg.locator('link[rel="canonical"]').getAttribute('href')===canonical && sitemap.includes('<loc>'+canonical+'</loc>'), `${url}: canonical совпадает с картой сайта`);
   if(url.startsWith('/stati/')){
-    const canonical='https://pozerkalam.space'+url;
     const title=await pg.title(), description=await pg.locator('meta[name=description]').getAttribute('content');
     say(title&&description&&!titles.has(title)&&!descriptions.has(description), `${url}: уникальные title и description`);
     titles.add(title); descriptions.add(description);
-    say(await pg.locator('link[rel=canonical]').getAttribute('href')===canonical &&
-      await pg.locator('meta[property="og:url"]').getAttribute('content')===canonical, `${url}: адрес страницы`);
+    say(await pg.locator('meta[property="og:url"]').getAttribute('content')===canonical, `${url}: адрес страницы`);
     if(url==='/stati/'){
       const links=await pg.locator('main a.story').evaluateAll(nodes=>nodes.map(a=>a.pathname).sort());
       say(JSON.stringify(links)===JSON.stringify(stories),'все статьи из карты сайта доступны из раздела и наоборот');

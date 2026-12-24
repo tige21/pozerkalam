@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 ---
 <Base
   page="home"
-  title="Ожившие билеты ПДД и тренажёр парковки · По зеркалам"
+  title="Билеты ПДД за рулём и тренажёр парковки онлайн · По зеркалам"
   description="Реши два вопроса ПДД и проедь перекрёстки из салона. Бесплатно, без регистрации. В тренажёре есть парковка по зеркалам и экзамен с инспектором."
 >
   <script type="application/ld+json" is:inline set:html={JSON.stringify({
@@ -20,14 +20,14 @@ import Base from '../layouts/Base.astro';
 
   <section class="wrap scene trial" id="pdd" aria-labelledby="pdd-title">
     <img class="crossing" src="/shots/pdd-crossing.webp" width="1800" height="1200" fetchpriority="high"
-      alt="Вид из салона. Впереди знак «Главная дорога», слева трамвай, справа грузовик." />
+      alt="Вид из салона. Мигает жёлтый. Впереди знак «Главная дорога», слева трамвай, справа грузовик." />
     <div class="intro">
       <div class="heading">
-        <p class="mode">Ожившие билеты ПДД</p>
-        <h1 id="pdd-title">Билеты знаешь. <br />А проедешь?</h1>
+        <p class="mode">Тренажёр вождения</p>
+        <h1 id="pdd-title">Билеты ПДД <br />за рулём</h1>
       </div>
       <div class="actions">
-        <p class="lead">Слева трамвай, справа грузовик. Реши, кому уступить, и проедь перекрёсток сам.</p>
+        <p class="lead">Слева трамвай, справа грузовик. Определи, кто едет первым, и проедь сам.</p>
         <div class="starts">
           <a class="btn" href="/play/?mode=pdd">Попробовать бесплатно</a>
           <a class="other" href="/play/">Другие режимы <span aria-hidden="true">→</span></a>
@@ -52,7 +52,10 @@ import Base from '../layouts/Base.astro';
         </picture>
         <h2>Разбор ошибки на стоп-кадре</h2>
         <p>Ты жмёшь на газ и тормоз, игра помогает рулить. Выехал рано? Посмотри, кому надо было уступить, и повтори заезд.</p>
-        <a class="btn" href="/play/?mode=pdd">Попробовать 2 билета</a>
+        <div class="practice-links">
+          <a class="btn" href="/play/?mode=pdd">Попробовать 2 билета</a>
+          <a class="explanation" href="/pdd/">Кто едет первым на мигающий жёлтый?</a>
+        </div>
       </div>
     </div>
   </section>
@@ -115,7 +118,9 @@ import Base from '../layouts/Base.astro';
   .hero-cta img { width: 100%; aspect-ratio: 844 / 390; object-fit: cover; border-radius: 14px; }
   .hero-cta h2 { font-size: clamp(1.35rem, 2vw, 1.65rem); margin-top: .75em; line-height: 1.2; }
   .hero-cta p { font-size: 1rem; margin: .6em 0 1.35em; }
-  .hero-cta a { margin-top: auto; }
+  .hero-cta > div > a, .practice-links { margin-top: auto; }
+  .practice-links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+  .explanation { font-size: .95rem; line-height: 1.4; text-decoration: underline; text-underline-offset: 3px; }
   :global(body:has(#premium:target) header.site.stuck) { background: var(--asphalt); }
   .final:last-of-type { margin-top: clamp(40px, 4vw, 56px); padding-block: 0; }
   .final-price {
@@ -173,8 +178,9 @@ import Base from '../layouts/Base.astro';
     @media (min-width: 680px) {
       .hero-cta > div { display: grid; grid-template-columns: 1fr auto; column-gap: 24px; }
       .hero-cta > div > :first-child { grid-column: 1 / -1; }
+      .practice-links { max-width: 230px; }
       .hero-cta p { grid-column: 1; margin-bottom: 0; }
-      .hero-cta a { grid-column: 2; grid-row: 2 / 4; align-self: center; margin-top: 16px; }
+      .hero-cta > div > a, .practice-links { grid-column: 2; grid-row: 2 / 4; align-self: center; margin-top: 16px; }
     }
   }
   @media (max-width: 960px), (max-height: 510px) {
