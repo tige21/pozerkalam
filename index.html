@@ -9198,6 +9198,10 @@ function anFlush(){
 }
 function track(name, props){
   const p=anProps(props);
+  if(window.pzEntry && ['app_open','first_move','purchase_ok'].includes(name)){
+    Object.assign(p,window.pzEntry.props);
+    if(name==='app_open') p.first_open=+window.pzEntry.firstOpen;
+  }
   if(AN_DEBUG) console.info('[an] '+name, p);
   try{ if(window.ym&&window.METRIKA_ID)
     ym(window.METRIKA_ID,'reachGoal', name==='feedback_open' ? 'feedback-open:'+p.src : (METRIKA_GOAL[name]||name), p); }catch(e){}
@@ -9230,7 +9234,7 @@ function anFramed(){ try{ return window.top!==window; }catch(e){ return true; } 
 function anSource(){
   const o={}, q=new URLSearchParams(location.search);
   for(const k of AN_UTM){
-    const v=q.get(k); if(v) o[k]=v.slice(0,128); }
+    const v=q.get(k)||window.pzEntry?.utm?.[k]; if(v) o[k]=v.slice(0,128); }
   if(q.get('browser_handoff')==='rotate') o.browser_handoff='rotate';
   const h=new URLSearchParams(location.hash.replace(/^#/,''));
   const src=q.get('tgWebAppStartParam')||h.get('tgWebAppStartParam')||q.get('startapp')||q.get('vk_ref');
@@ -9306,6 +9310,13 @@ function noviceTick(){
     noviceStep('straight');
   if(car.sel===(game.li===BAY_LEVEL?'R':'D') && game.noviceSteps.has('at_turn')) noviceStep('shift');
   if(driveGuide==='held' || ((input.back || game.brakeHold) && goalPoseOk())) noviceStep('brake');
+}
+let anMoved=false;
+function anFirstMove(mode){
+  if(anMoved) return;
+  anMoved=true;
+  if(window.pzEntry && !window.pzEntry.firstMove()) return;
+  track('first_move',mode==='pdd'?{mode,stage:pdd.stage}:{mode,...anLevel(game.li)});
 }
 function anLevelStart(via,topic){
   const p=anLevel(game.li); p.via=via; p.brake_start=!!opt.brakeStart;
@@ -9388,6 +9399,7 @@ function shiftSel(step){
     deny('Держи тормоз до остановки'); return; }
   selWarnT=selBlockT=0;
   car.sel=tgt; sndEvent('sel');
+  if(!demo && game.demoSeen && (tgt==='D' || tgt==='R')) game.demoControl=true;
   if(driveGuide){
     game.guideUsed=true;
     if(driveGuide==='ready') setDriveGuide('roll');
@@ -10791,6 +10803,7 @@ function pddTick(dt){
     pddMove(s);
     if(paused) break;
   }
+  if(!anMoved && pdd.started && !pdd.preview && Math.abs(car.vel)>0.5) anFirstMove('pdd');
   if(!paused && !pdd.preview) pddGuide();
 }
 function pddZoom(rect){
@@ -19494,7 +19507,7 @@ function startDemo(){
   beginLesson();
   track('demo_start', anLevel(game.li));
   restart(); hideOv();
-  game.demoSeen=true;
+  game.demoSeen=true; game.demoControl=false;
   if(d.start) setBody(d.start.u, d.start.v, d.start.th);
   const s0=d.segs[0];
   demo={i:0, t:0, dist:0, guard:0, say: s0&&s0.say ? (s0.sayT||1.9) : 0};
@@ -20762,6 +20775,8 @@ function simTick(dt){
       car.spin+=car.vel*s/CAR.wheelR; rem-=s;
     }
     if(!game.moved && Math.abs(car.vel)>0.5) game.moved=true;
+    if(!anMoved && !demo && game.runCounted && Math.abs(car.vel)>0.5 &&
+       (!game.demoSeen || game.demoControl || input.fwd || input.back || input.left || input.right)) anFirstMove('drive');
     if(driveSteps) anDriveTick();
     else if(game.noviceSteps) noviceTick();
     game.t+=dt; game.hitCd-=dt;

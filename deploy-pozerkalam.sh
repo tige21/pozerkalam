@@ -144,7 +144,13 @@ print('    вход: ' + (', '.join(prov) if prov else 'выключен (AUTH_P
 # Rybbit spark: тег со своего домена — скрипт шлёт события туда, откуда загружен (/rb/ → nginx)
 if rb:
     assert re.fullmatch(r'[A-Za-z0-9_-]{1,40}', rb), 'RYBBIT_SITE_ID: только буквы, цифры, - и _'
-    s = s.replace('</head>', '<script defer src="/rb/script.js" data-site-id="%s"></script></head>' % rb, 1)
+    from pathlib import Path
+    entry = '<script data-site-id="%s">%s</script>' % (rb, Path('tools/web-entry.js').read_text())
+    for page in Path('landing/dist').rglob('index.html'):
+        html = page.read_text()
+        assert html.count('</head>') == 1, page
+        page.write_text(html.replace('</head>', entry + '</head>', 1))
+    s = s.replace('</head>', entry + '<script defer src="/rb/script.js" data-site-id="%s"></script></head>' % rb, 1)
 print('    аналитика: ' + ('Rybbit site ' + rb if rb else 'Rybbit выключен (RYBBIT_SITE_ID пуст)'))
 if mid:
     tag = ('<script>window.METRIKA_ID=%s;'
