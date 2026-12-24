@@ -1,0 +1,65 @@
+---
+import Base from '../../layouts/Base.astro';
+import { articles } from '../../articles';
+---
+<Base page="articles" title="Машина зимой · Статьи для водителей · По зеркалам"
+  description="Как прикурить машину, отличить один щелчок стартера от серии и проверить давление в шинах после мороза. Короткие разборы для водителей."
+  cover={articles[0].cover}>
+  <div class="wrap journal">
+    <p class="label">Статьи для водителей</p>
+    <h1>Машина зимой</h1>
+    <div class="stories">
+      {articles.map(({ path, cover, topic, title, description }, i) => (
+        <a class="story" href={path} aria-labelledby={'title-' + i}>
+          <img {...cover} loading={i === 0 ? 'eager' : 'lazy'} />
+          <div>
+            <span>{topic}</span>
+            <h2 id={'title-' + i}>{title}</h2>
+            <p>{description}</p>
+            <b>Читать <span aria-hidden="true">→</span></b>
+          </div>
+        </a>
+      ))}
+    </div>
+    <aside>
+      <h2>Параллельная парковка по зеркалам</h2>
+      <a href="/metodika/">Когда поворачивать руль →</a>
+    </aside>
+  </div>
+</Base>
+<style>
+  .journal { padding-top:clamp(28px,4vw,60px); }
+  .label { font-weight:600; color:var(--beam); margin:0 0 8px; }
+  .stories { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:36px; margin:clamp(24px,3vw,40px) 0 48px; }
+  .story { color:var(--ink); }
+  .story:first-child { grid-column:1/-1; display:grid; grid-template-columns:1.26fr 1fr; gap:4%; align-items:center; padding-bottom:36px; border-bottom:1px solid var(--edge-2); }
+  .story img { width:100%; border-radius:16px; }
+  .story:not(:first-child) img { margin-bottom:18px; }
+  .story div > span { color:var(--beam); font-size:.94rem; font-weight:600; }
+  .story h2 { font-size:clamp(1.48rem,2.4vw,2.05rem); line-height:1.1; margin:8px 0 12px; }
+  .story:first-child h2 { font-size:clamp(1.85rem,3.55vw,3rem); }
+  .story p { color:#c6d6e5; margin:0 0 12px; max-width:44ch; line-height:1.5; }
+  .story b { color:var(--kerb); }
+  .story:hover { text-decoration:none; }
+  .story:hover h2 { color:var(--beam); }
+  aside { border-top:1px solid var(--edge-2); padding-top:28px; display:flex; flex-wrap:wrap; gap:12px 28px; justify-content:space-between; }
+  aside h2 { font-size:1.4rem; }
+  @media(min-width:680px) and (max-width:900px) {
+    .story:first-child { grid-template-columns:1fr 1fr; }
+    .story:first-child h2 { font-size:1.75rem; }
+    .story p { font-size:1rem; }
+    .stories { gap:24px; }
+  }
+  @media(min-width:680px) and (max-height:480px) {
+    .journal { padding-top:14px; }
+    .label { display:none; }
+    h1 { font-size:2rem; }
+    .stories { margin-top:16px; }
+  }
+  @media(max-width:679px) {
+    .stories { grid-template-columns:1fr; gap:30px; }
+    .story:first-child { display:block; padding-bottom:0; border:0; }
+    .story:first-child img { margin-bottom:16px; }
+    .story p { max-width:none; }
+  }
+</style>
