@@ -2131,7 +2131,7 @@ async function premiumGame(st, options = {}) {
     return [before, custom, pricing()];
   });
   const landing = fs.readFileSync(path.join(ROOT, 'landing/src/pages/index.astro'), 'utf8').replaceAll('&nbsp;', ' ');
-  const price = landing.match(/<h3>Цена<\/h3>([\s\S]+?)<\/p>/)?.[1] || '';
+  const price = landing.match(/<section\b[^>]*\sid="premium"[^>]*>([\s\S]*?)<\/section>/)?.[1] || '';
   const terms = text => /149\s*₽/.test(text) && /навсегда/i.test(text) && /пробк/i.test(text) && !/11[–-]32/.test(text);
   const versions = samples.map((pair, k) => pair.map(text => terms(text)
     && (k === 2 ? /11[–-]34|24\s+уров/i : /11[–-]33|23\s+уров/i).test(text)));
