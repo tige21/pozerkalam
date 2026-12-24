@@ -42,8 +42,8 @@ try{
         assert.equal(await page.evaluate(()=>anPlatform()),installed?'pwa':'web');
       }
       await visit('?utm_source=search#bookmark');
-      assert.equal(await page.evaluate(()=>!!acct||!!JSON.parse(localStorage.trainer_progress||'{}').sample),false);
-      await page.evaluate(n=>localStorage.trainer_progress=JSON.stringify({sample:{wins:n}}),index+1);
+      assert.equal(await page.evaluate(()=>!!acct||progPassed(LEVELS[0].name)),false);
+      await page.evaluate(n=>{for(let i=0;i<n;i++)progAdd(LEVELS[0].name,42,0);},index+1);
       await visit('?mode=pdd&utm_source=search#bookmark');
       await page.waitForFunction(()=>pddCurrent()?.id==='b11q15');
       await visit('?mode=premium&utm_source=search#bookmark');
@@ -51,11 +51,11 @@ try{
       await page.evaluate(acct=>localStorage.pz_auth=JSON.stringify({acct,refresh:'local'}),account);
       await visit('?utm_source=search#bookmark');
       await page.waitForFunction(()=>acct?.id==='local'&&entitled('premium'));
-      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.trainer_progress).sample.wins),index+1);
+      assert.equal(await page.evaluate(()=>progOf(LEVELS[0].name).n),index+1);
       console.log('OK',base,installed?'standalone':'web','гость, ПДД, Премиум, профиль, закладка');
     }
     await page.goto(primary);
-    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.trainer_progress).sample.wins),1);
+    assert.equal(await page.evaluate(()=>progOf(LEVELS[0].name).n),1);
     await ctx.close();
   }
   assert.deepEqual(errors,[]);
