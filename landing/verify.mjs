@@ -9,7 +9,7 @@ import path from 'node:path';
 import {serveLanding} from './fixture.mjs';
 const {chromium}=createRequire(path.resolve(process.env.PW_DIR||'/tmp/pw','package.json'))('playwright-core');
 const br=await chromium.launch({executablePath:process.env.PW_CHROME});
-const {srv,base}=await serveLanding();
+const {srv,base}=await serveLanding(readFileSync(new URL('../index.html',import.meta.url),'utf8'));
 let fail=0; const say=(ok,t)=>{console.log(`  ${ok?'✓':'✗'} ${t}`); if(!ok)fail++;};
 
 // 1. Раскладка на семи вьюпортах
@@ -167,6 +167,22 @@ for (const url of ['/','/metodika/','/avtoshkolam/','/stati/',...stories]) {
   say(m.h1===1, `${url}: ровно один h1`);
   say(m.broken===0, `${url}: битых картинок нет`);
   say(m.noAlt===0, `${url}: alt у всех картинок`);
+  if(url==='/metodika/'){
+    const frames=await pg.locator('.turns img').evaluateAll(imgs=>imgs.map(img=>img.currentSrc));
+    say(new Set(frames).size===2,'два разных кадра поворота влево');
+    const hint=(await pg.locator('.cta-note').innerText()).replace(/\s+/g,' ');
+    await pg.locator('.cta-row a').click();
+    await pg.locator('[data-act="menu:levels"]').click();
+    await pg.locator('[data-act="tab:yard"]').click();
+    const cards=await pg.locator('.lvcard:visible').evaluateAll(nodes=>nodes.map(el=>({
+      number:el.querySelector('.n').textContent, title:el.querySelector('.t').textContent
+    })));
+    for(const side of ['справа','слева']){
+      const title='Параллельная парковка '+side;
+      const card=cards.find(item=>item.title===title);
+      say(card&&hint.includes('№ '+card.number+' «'+title+'»'),title+' — номер совпадает с меню «Двор»');
+    }
+  }
   await ctx.close();
 }
 await br.close(); srv.close();
