@@ -1,5 +1,5 @@
 ---
-const { title, description, page = '' } = Astro.props;
+const { title, description, page = '', cover } = Astro.props;
 const canonical = new URL(Astro.url.pathname, 'https://pozerkalam.space').href;
 ---
 <!DOCTYPE html>
@@ -12,13 +12,13 @@ const canonical = new URL(Astro.url.pathname, 'https://pozerkalam.space').href;
 <link rel="canonical" href={canonical}>
 <meta property="og:title" content={title}>
 <meta property="og:description" content={description}>
-<meta property="og:type" content="website">
+<meta property="og:type" content={page === 'article' ? 'article' : 'website'}>
 <meta property="og:url" content={canonical}>
 <meta property="og:locale" content="ru_RU">
-<meta property="og:image" content={page === 'home' ? 'https://pozerkalam.space/og-pdd.jpg' : 'https://pozerkalam.space/og.jpg'}>
-<meta property="og:image:width" content="2400">
-<meta property="og:image:height" content="1260">
-<meta property="og:image:alt" content={page === 'home' ? 'Ожившие билеты ПДД. Вид из салона на перекрёсток с трамваем и грузовиком.' : 'Тренажёр манёвров «По зеркалам»: параллельная парковка с подсказкой в кадре'}>
+<meta property="og:image" content={cover ? new URL(cover.src, canonical).href : page === 'home' ? 'https://pozerkalam.space/og-pdd.jpg' : 'https://pozerkalam.space/og.jpg'}>
+<meta property="og:image:width" content={cover?.width ?? 2400}>
+<meta property="og:image:height" content={cover?.height ?? 1260}>
+<meta property="og:image:alt" content={cover ? cover.alt : page === 'home' ? 'Ожившие билеты ПДД. Вид из салона на перекрёсток с трамваем и грузовиком.' : 'Тренажёр манёвров «По зеркалам»: параллельная парковка с подсказкой в кадре'}>
 <meta property="og:site_name" content="По зеркалам">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b0f14">
@@ -124,9 +124,9 @@ header.site nav a.btn{background:none;border:0;border-radius:0;padding:.46em 0;
   margin-left:4px;color:var(--kerb);font-size:.98rem;font-weight:700;letter-spacing:-.01em}
 header.site nav a.btn:hover{color:#ffe680;text-decoration:none}
 header.site nav a.btn:active{transform:none}
-@media (max-width:475px){header.site nav a.nav-hide{display:none}}
-@media (max-width:400px){header.site .wrap{gap:6px}.brand{gap:6px;font-size:.94rem}header.site nav{gap:10px}}
-@media (max-width:359px){.brand span{display:none}}
+@media (max-width:540px){header.site nav a.nav-hide{display:none}}
+@media (max-width:415px){header.site nav a.nav-secondary{display:none}header.site .wrap{gap:6px}.brand{gap:6px;font-size:.94rem}header.site nav{gap:10px}}
+@media (max-width:379px){header.site .brand span{display:none}}
 
 /* Отступ только сверху: так между секциями ровно один интервал, а прикреплённый
    герой не получает паддинг, который сдвигал бы всю сцену вниз. */
@@ -176,7 +176,8 @@ article li b{color:var(--ink)}
     <a class="brand" href="/" aria-label="По зеркалам"><img src="/mark-small.svg" alt="" width="40" height="23"><span>По зеркалам</span></a>
     <nav>
       {page === 'home' && <a href="#premium">Премиум</a>}
-      <a class:list={{ 'nav-hide': page === 'home' }} href="/metodika/" aria-current={page === 'metodika' ? 'page' : undefined}>{page === 'home' ? 'Парковка' : 'Методика'}</a>
+      <a class:list={{'nav-hide': page === 'home', 'nav-secondary': page !== 'home'}} href="/metodika/" aria-current={page === 'metodika' ? 'page' : undefined}>{page === 'home' ? 'Парковка' : 'Методика'}</a>
+      <a href="/stati/" aria-current={page === 'articles' ? 'page' : undefined}>Статьи</a>
       <a class="btn" href="/play/">Играть</a>
     </nav>
   </div>
@@ -190,6 +191,7 @@ article li b{color:var(--ink)}
     <nav>
       <a href="/play/">Тренажёр</a>
       <a href="/metodika/">Методика</a>
+      <a href="/stati/">Статьи</a>
       <a href="/avtoshkolam/">Автошколам</a>
       <a href="/privacy/">Конфиденциальность</a>
       <a href="/oferta/">Оферта</a>

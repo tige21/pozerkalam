@@ -3,6 +3,7 @@
      mkdir -p /tmp/pw && (cd /tmp/pw && npm i playwright-core@1.55)
      cd landing && npm run build && PW_DIR=/tmp/pw node verify.mjs
    Код 1 при любом провале. Съёмка кадров для глазами — shoot.mjs. */
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import {serveLanding} from './fixture.mjs';
@@ -129,7 +130,11 @@ console.log('REDUCED-MOTION');
 
 // 4. Целостность страниц
 console.log('СТРАНИЦЫ');
-for (const url of ['/','/metodika/','/avtoshkolam/']) {
+const sitemap=readFileSync(new URL('./dist/sitemap.xml',import.meta.url),'utf8');
+const stories=[...sitemap.matchAll(/<loc>https:\/\/pozerkalam\.space(\/stati\/[^/]+\/)<\/loc>/g)].map(m=>m[1]).sort();
+say(stories.length>=3&&sitemap.includes('<loc>https://pozerkalam.space/stati/</loc>'),'раздел и статьи есть в карте сайта');
+const titles=new Set(), descriptions=new Set();
+for (const url of ['/','/metodika/','/avtoshkolam/','/stati/',...stories]) {
   const ctx=await br.newContext({viewport:{width:1440,height:900}}); const pg=await ctx.newPage();
   const r=await pg.goto(base+url,{waitUntil:'networkidle'});
   await pg.evaluate(()=>window.scrollTo(0,document.body.scrollHeight)); await pg.waitForTimeout(500);
@@ -140,6 +145,25 @@ for (const url of ['/','/metodika/','/avtoshkolam/']) {
     inlineScripts:[...document.querySelectorAll('script:not([src])')].filter(s=>s.type!=='application/ld+json').length,
   }));
   say(r.status()===200, `${url} → 200`);
+  say(await pg.locator('footer.site a[href="/stati/"]').count()===1, `${url}: есть вход в статьи`);
+  if(url.startsWith('/stati/')){
+    const canonical='https://pozerkalam.space'+url;
+    const title=await pg.title(), description=await pg.locator('meta[name=description]').getAttribute('content');
+    say(title&&description&&!titles.has(title)&&!descriptions.has(description), `${url}: уникальные title и description`);
+    titles.add(title); descriptions.add(description);
+    say(await pg.locator('link[rel=canonical]').getAttribute('href')===canonical &&
+      await pg.locator('meta[property="og:url"]').getAttribute('content')===canonical, `${url}: адрес страницы`);
+    if(url==='/stati/'){
+      const links=await pg.locator('main a.story').evaluateAll(nodes=>nodes.map(a=>a.pathname).sort());
+      say(JSON.stringify(links)===JSON.stringify(stories),'все статьи из карты сайта доступны из раздела и наоборот');
+    }else{
+      const data=JSON.parse(await pg.locator('script[type="application/ld+json"]').textContent())['@graph'];
+      say(data.some(item=>item['@type']==='Article'&&item.url===canonical)&&
+        data.some(item=>item['@type']==='BreadcrumbList'&&item.itemListElement.at(-1).item===canonical), `${url}: разметка статьи и путь к ней`);
+      say(await pg.locator('article a[href^="https://"]').count()>0, `${url}: есть источник`);
+      say(!/\.[А-ЯЁ]|\sипамятка/.test(await pg.locator('article').innerText()), `${url}: пробелы между предложениями`);
+    }
+  }
   say(m.h1===1, `${url}: ровно один h1`);
   say(m.broken===0, `${url}: битых картинок нет`);
   say(m.noAlt===0, `${url}: alt у всех картинок`);
