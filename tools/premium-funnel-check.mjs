@@ -107,6 +107,21 @@ reopen(5, 'paywall_view', ten);
 visit('foreign', 'external', 2)(0, 'purchase_ok');
 visit('early')(-1, 'purchase_ok');
 
+const topic=visit('topic');
+for(const [i,name] of ['pdd_open','pdd_attempt','pdd_answer','pdd_complete','pdd_practice','paywall_close','pdd_return'].entries())
+  topic(i+1,name,{via:'pdd',entry:'result',reason:'free',returning:1,independent:1,answer:'right',access:0});
+topic(17,'pdd_choice',{via:'pdd',id:'b32q20',correct:true});
+topic(18,'pdd_skip',{via:'pdd',id:'b38q13',answered:false});
+topic(12,'pdd_ticket',{via:'pdd',answer:'yield'});
+topic(13,'pdd_preview',{via:'pdd',outcome:'complete'});
+topic(14,'pdd_preview',{via:'pdd',outcome:'skipped'});
+for(const stage of ['a','b']){
+  topic(15,'pdd_drive_open',{via:'pdd',stage});
+  topic(16,'pdd_drive_start',{via:'pdd',stage,pedal:stage==='a'?'brake':'gas'});
+}
+topic(10,'pdd_practice',{via:'pdd',entry:'card',access:1});
+topic(11,'level_start',{li:31,via:'purchase',pdd_source:'result'});
+
 const sql = readFileSync(new URL('./premium-funnel.sql', import.meta.url), 'utf8')
   .replaceAll('{date_from:String}', "'2026-12-01'").replaceAll('{date_to:String}', "'2026-12-02'");
 
@@ -223,10 +238,107 @@ check('Признак повтора после десятки (@an-premium-funn
   expect(one, 'next_free', 'result_ten', 'desktop');
   expect(one, 'next_ambiguous', 'result_ten', 'unknown', 'unknown');
 });
+check('Источник темы и самостоятельная проверка (@an-pdd-funnel)',()=>{
+  for(const name of ['pdd_open','pdd_attempt','pdd_answer','pdd_complete','pdd_return','pdd_card','pdd_result','pdd_independent_right','pdd_start','pdd_result_locked','pdd_complete_locked'])
+    expect(one,name,'pdd');
+  for(const name of ['pdd_choice','pdd_skip','pdd_ticket','pdd_preview_complete','pdd_preview_skipped','pdd_open_a','pdd_start_a','pdd_brake_first'])
+    expect(one,name,'pdd');
+  for(const name of ['pdd_drive_open','pdd_drive_start','pdd_preview']) expect([2,1,1],name,'pdd');
+  expect([2,1,1],'pdd_practice','pdd');
+  expect(zero,'pdd_practice','other');
+  expect(zero,'return_free','pdd');
+});
+const series = { via: 'pdd', topic: 'series', trial: 'priority', offer: 'ticket' };
+const drive = { ...series, id: 'yard', mode: 'drive' };
+const theory = { ...series, trial: 'classic', id: 'b32q20', mode: 'theory' };
+const trial = visit('trial', 'student');
+trial(0, 'app_open', mobile);
+trial(1, 'pdd_open', { ...series, returning: 0, access: 0 });
+trial(2, 'pdd_view', drive);
+trial(3, 'pdd_choice', { ...drive, first: 1, correct: 0 });
+trial(4, 'pdd_choice', { ...drive, first: 0, correct: 1 });
+const lesson = { ...series, stage: 'series', id: drive.id };
+trial(5, 'pdd_drive_open', lesson);
+trial(6, 'pdd_drive_start', lesson);
+trial(7, 'pdd_attempt', { ...lesson, repeat: 0, solo: 1, outcome: 'route' });
+trial(8, 'pdd_attempt', { ...lesson, repeat: 1, solo: 0, outcome: 'safe' });
+trial(9, 'pdd_attempt', { ...lesson, repeat: 1, solo: 1, outcome: 'safe' });
+const locked = { ...series, id: 'b38q13', mode: 'drive' };
+for (const [i, name] of ['pdd_locked', 'paywall_view', 'purchase_start', 'purchase_ok'].entries())
+  trial(10 + i, name, locked);
+trial(14, 'pdd_drive_start', { ...locked, stage:'series' });
+const again = visit('again', 'student');
+again(day, 'pdd_open', { ...series, offer:'generic', returning: 1, access: 0 });
+again(day + 1, 'purchase_restore', locked);
+again(day + 2, 'pdd_view', drive);
+const otherTrial = visit('classic');
+otherTrial(0, 'pdd_view', theory);
+otherTrial(1, 'pdd_choice', { ...theory, first: 1, correct: 1 });
+otherTrial(2, 'pdd_skip', theory);
+otherTrial(3, 'pdd_view', { ...drive, trial: 'unknown' });
+otherTrial(4, 'pdd_ticket', { via: 'pdd', answer: 'yield' });
+otherTrial(5, 'paywall_view', theory);
+otherTrial(6, 'paywall_view', { ...theory, id: 'b17q20' });
+otherTrial(7, 'paywall_view', { ...theory, id: 'b17q20' });
+for (const outcome of ['safe', 'rail', 'zone']) {
+  const special = visit(outcome);
+  for (const repeat of [0, 1])
+    special(8 + repeat, 'pdd_attempt', { ...lesson, id: outcome, trial: 'classic', repeat, solo: 1, outcome });
+}
+const withSeries = localRows();
+check('Первая попытка, самостоятельный повтор и оплата конкретного билета', () => {
+  const match = (expected, metric, segment, ...rest) =>
+    assert.deepEqual(counts(withSeries, metric, 'pdd/' + segment, ...rest), expected, metric + ' ' + segment);
+  match([2, 2, 1], 'pdd_open', 'priority');
+  match(one, 'pdd_reopen', 'priority');
+  match(one, 'pdd_first_free', 'priority/ticket');
+  match(one, 'pdd_first_paid', 'priority/ticket');
+  match(one, 'pdd_reopen', 'priority/generic');
+  match(zero, 'pdd_first_free', 'priority/generic');
+  match(zero, 'pdd_first_paid', 'priority/generic');
+  match([2, 2, 1], 'pdd_view', 'priority/yard');
+  match(one, 'pdd_view', 'priority/drive', 'mobile');
+  match(one, 'pdd_choice_first', 'priority/yard');
+  match(zero, 'pdd_choice_first_right', 'priority');
+  match(one, 'pdd_choice_first_right', 'classic/theory');
+  match(one, 'pdd_skip', 'classic/b32q20');
+  match(zero, 'pdd_drive_open', 'classic');
+  for (const metric of ['pdd_drive_open', 'pdd_drive_start', 'pdd_attempt_first', 'pdd_solo_repeat', 'pdd_solo_repeat_safe'])
+    match(metric==='pdd_drive_start'?[2,1,1]:one, metric, 'priority/drive');
+  match(zero, 'pdd_attempt_first_safe', 'priority/yard');
+  match([3, 3, 3], 'pdd_attempt_first_safe', 'classic/drive');
+  match([3, 3, 3], 'pdd_solo_repeat_safe', 'classic/drive');
+  match([3, 1, 1], 'pdd_attempt', 'priority/yard');
+  for (const metric of ['pdd_locked', 'paywall_view', 'purchase_start', 'purchase_ok', 'purchase_restore']) {
+    match(one, metric, 'priority/b38q13');
+    match(one, metric, 'priority/drive');
+    match(zero, metric, 'priority/yard');
+  }
+  match([2, 2, 2], 'pdd_ticket', 'bonus');
+  match(one, 'pdd_complete', 'bonus');
+  match(zero, 'pdd_ticket', 'priority');
+  match(zero, 'pdd_view', 'unknown');
+  match(one, 'repeat_suspect', 'classic/theory');
+  assert.deepEqual(counts(withSeries, 'purchase_ok'), [2, 2, 2]);
+  assert.deepEqual(counts(withSeries, 'pdd_open', 'pdd'), [3, 3, 2]);
+});
+check('Педаль в купленном билете после первой пробы (@an-pdd-first-paid-drive)', () => {
+  const size=rows.length;
+  for(const name of ['другой билет','одновременно','другой сеанс','восстановление','другой вариант','без педали']){
+    const step=visit(name);
+    step(1,'pdd_open',{...series,returning:0,access:0});
+    step(2,name==='восстановление'?'purchase_restore':'purchase_ok',locked);
+    const drive=name==='другой сеанс'?visit('после',name):step;
+    drive(name==='одновременно'?2:3,name==='без педали'?'pdd_drive_open':'pdd_drive_start',
+      {...locked,stage:'series',offer:name==='другой вариант'?'generic':'ticket',id:name==='другой билет'?'b12q15':locked.id});
+  }
+  assert.deepEqual(counts(localRows(),'pdd_first_paid_drive','pdd/priority/ticket'),one);
+  rows.length=size;
+});
 if (process.env.CHDB_PYTHON) {
   check('Сверка с изолированной таблицей ClickHouse', () => {
     const actual = clickhouseRows(process.env.CHDB_PYTHON);
     const sorted = list => list.map(r => [r.build, r.device, r.origin, r.metric, +r.events, +r.sessions, +r.users]).sort();
-    assert.deepEqual(sorted(actual), sorted(data));
+    assert.deepEqual(sorted(actual), sorted(withSeries));
   });
 }

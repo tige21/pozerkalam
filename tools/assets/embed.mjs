@@ -100,11 +100,22 @@ function unpackModel(model,data){
     }
     return a;
   };
-  model.v=read(model.v).map(i=>data.values[i]);
+  const signed=x=>(x>>>1)^-(x&1);
+  if(typeof data.normals==='string'){
+    const n=read(data.normals).map(i=>signed(i)/1000);
+    data.normals=[];
+    for(let i=0;i<n.length;i+=3) data.normals.push(n.slice(i,i+3));
+  }
+  const v=read(model.v);
+  if(data.delta) for(let i=0;i<v.length;i++) v[i]=(v[i-3]||0)+signed(v[i]);
+  model.v=v.map(i=>data.values[i]);
   const a=read(model.f), faces=[];
+  let last=0;
   for(let i=0;i<a.length;){
     const len=a[i++], style=a[i++], normal=a[i++];
-    faces.push([style,data.normals[normal],...a.slice(i,i+len)]);
+    const indices=a.slice(i,i+len);
+    if(data.delta) for(let j=0;j<len;j++) indices[j]=last+=signed(indices[j]);
+    faces.push([style,data.normals[normal],...indices]);
     i+=len;
   }
   model.f=faces;
@@ -122,14 +133,29 @@ export function packMesh(source) {
     return k < 0 ? list.push(value) - 1 : k;
   };
   eachModel(mesh, model => {
-    model.v = packIndices(model.v.map(value => index(values, value)));
+    // Соседние вершины часто имеют общую координату, а грани идут по соседним индексам.
+    const delta = x => x < 0 ? -2*x-1 : 2*x;
+    const v = model.v.map(value => index(values, value));
+    model.v = packIndices(v.map((k, i) => delta(k - (v[i-3] || 0))));
+    let last = 0;
     model.f = packIndices(model.f.flatMap(face => {
       // Заглушки сохраняют порядок ключей для побайтной сверки после распаковки.
       const k = index(styles, JSON.stringify({ ...face, i: 0, n: 0 }));
-      return [face.i.length, k, index(normals, JSON.stringify(face.n)), ...face.i];
+      const indices = face.i.map(i => {
+        const d = delta(i - last);
+        last = i;
+        return d;
+      });
+      return [face.i.length, k, index(normals, JSON.stringify(face.n)), ...indices];
     }));
   });
-  const text = JSON.stringify({ styles, values, normals: normals.map(n => JSON.parse(n)), mesh, sha256: meshDigest(source) });
+  const vectors = normals.map(n => JSON.parse(n));
+  const exact = vectors.flat().every(n => Math.round(n * 1000) / 1000 === n);
+  const packed = exact ? packIndices(vectors.flat().map(n => {
+    const x = Math.round(n * 1000);
+    return x < 0 ? -2*x-1 : 2*x;
+  })) : vectors;
+  const text = JSON.stringify({ styles, values, normals: packed, delta: true, mesh, sha256: meshDigest(source) });
   verifiedMesh(text);
   return text;
 }
@@ -146,6 +172,40 @@ export function verifiedMesh(text) {
   return mesh;
 }
 
+const FACE85='0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?_,~()[]{}@%$#';
+
+export function packFace(buf) {
+  const padded = Buffer.alloc(Math.ceil(buf.length / 4) * 4);
+  buf.copy(padded);
+  let text = '';
+  for (let i=0; i<padded.length; i+=4) {
+    let v=padded.readUInt32BE(i), group='';
+    for (let j=0; j<5; j++) {
+      group=FACE85[v%85]+group;
+      v=Math.floor(v/85);
+    }
+    text+=group;
+  }
+  if (!Buffer.from(unpackFace(text)).equals(buf)) throw Error('грань изменилась после упаковки');
+  return text;
+}
+
+function unpackFace(s){
+  const bytes=new Uint8Array(s.length/5*4);
+  const view=new DataView(bytes.buffer);
+  for(let i=0,j=0;i<s.length;j+=4){
+    let v=0;
+    for(let n=0;n<5;n++) v=v*85+FACE85.indexOf(s[i++]);
+    view.setUint32(j,v);
+  }
+  return bytes.subarray(0,8+view.getUint32(4,true));
+}
+
+const packedAsset=/^(?:cabin-|cmir-|fac-|sky-|tram-|car-wheel|wheel-pad)/;
+function faceAttrs(buf) {
+  return `data-face="${packFace(buf)}" data-sha="${createHash('sha256').update(buf).digest('hex')}"`;
+}
+
 function check() {
   const html = fs.readFileSync(HTML, 'utf8');
   const size = Buffer.byteLength(html);
@@ -154,11 +214,19 @@ function check() {
   if (!r) fails.push('в index.html нет блока ассетов');
   const block = r ? html.slice(r[0], r[1]) : '';
   for (const a of ASSETS.filter((x) => x.required)) {
+    if (a.fac && !new RegExp(`data-asset="${a.key}" data-m="[0-9.]+x[0-9.]+" data-mean="\\d+,\\d+,\\d+"`).test(block)) fails.push(`${a.key}: нет data-m или data-mean`);
+    if (packedAsset.test(a.key)) {
+      const match=block.match(new RegExp(`data-asset="${a.key}"[^>]*? alt="" data-face="([^"]+)" data-sha="([a-f0-9]{64})"`));
+      if (!match || match[1].length%5) { fails.push(`нет грани ${a.key}`); continue; }
+      const buf=Buffer.from(unpackFace(match[1]));
+      if (buf.toString('ascii',8,12)!=='WEBP' || createHash('sha256').update(buf).digest('hex')!==match[2])
+        fails.push(`повреждена грань ${a.key}`);
+      continue;
+    }
     const m = block.match(new RegExp(`data-asset="${a.key}"[^>]*src="data:image/webp;base64,([A-Za-z0-9+/=]+)"`));
     if (!m) { fails.push(`нет картинки ${a.key}`); continue; }
     const head = Buffer.from(m[1].slice(0, 24), 'base64');
     if (head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WEBP') fails.push(`${a.key}: не WebP`);
-    if (a.fac && !new RegExp(`data-asset="${a.key}" data-m="[0-9.]+x[0-9.]+" data-mean="\\d+,\\d+,\\d+"`).test(block)) fails.push(`${a.key}: нет data-m или data-mean`);
     if (a.outline) {
       const o = block.match(new RegExp(`data-asset="${a.key}" data-outline="([0-9.,;]+)"`));
       if (!o || o[1].split(';').length < 6) fails.push(`${a.key}: нет data-outline или в контуре меньше 6 точек`);
@@ -214,7 +282,8 @@ function build() {
       if (!pts || pts.length < 6) throw new Error(`нет контура ${a.outline} в build/assets/mirror.json — сначала clean.py --only ${a.outline}`);
       attrs = ` data-outline="${pts.map((p) => p.join(',')).join(';')}"`;
     }
-    lines.push(`<img data-asset="${a.key}"${attrs} alt="" src="data:image/webp;base64,${buf.toString('base64')}">`);
+    const src=packedAsset.test(a.key) ? faceAttrs(buf) : `src="data:image/webp;base64,${buf.toString('base64')}"`;
+    lines.push(`<img data-asset="${a.key}"${attrs} alt="" ${src}>`);
     log(`${a.key}: ${(fs.statSync(file).size / 1024).toFixed(0)} КБ PNG → ${(buf.length / 1024).toFixed(0)} КБ WebP q${a.q}`);
   }
   if (!fs.existsSync(CAR_MESH)) throw new Error('нет build/assets/car-mesh.json — сначала Blender -b -P tools/blender/models.py');
@@ -246,5 +315,10 @@ function build() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--check')) check();
-  else build();
+  else if (process.argv.includes('--pack-faces')) {
+    const html=fs.readFileSync(HTML,'utf8');
+    const packed=html.replace(/(data-asset="([^"]+)"[^>]*? alt="" )src="data:image\/webp;base64,([^"]+)"/g,
+      (match,prefix,key,b64)=>packedAsset.test(key)?prefix+faceAttrs(Buffer.from(b64,'base64')):match);
+    if (packed!==html) fs.writeFileSync(HTML,packed);
+  } else build();
 }

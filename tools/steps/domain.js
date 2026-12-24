@@ -30,6 +30,16 @@
   const paywallShown = () => document.getElementById('overlay').style.display !== 'none' && !!document.querySelector('#overlay .paywall');
 
   const STEPS = [
+    [/^грузовик справа на (равнозначной|второстепенной) дороге$/, road => {
+      const b=pddWorld(road==='равнозначной'?'a':'b');
+      ctx.yield=b.city.crossing.yield;
+    }],
+    [/^при текущей скорости машина займёт пересечение путей с (\d+) до (\d+) секунды, а грузовик с (\d+) до (\d+)$/, (a,b,c,d)=>{
+      ctx.conflict=pddConflict(ctx.yield,+a,+b,+c,+d);
+    }],
+    [/^проезд (создаст помеху|свободен)$/, result=>{
+      if(ctx.conflict !== (result==='создаст помеху')) throw new Error('Помеха: '+ctx.conflict);
+    }],
     /* ---------- Дано ---------- */
     [new RegExp('^в курс входят уровни ' + N + ' и ' + N + '$'), (a, b) => { window.PAYWALL_FORCE = [+a - 1, +b - 1]; }],
     [new RegExp('^в курс входит уровень ' + N + '$'), (a) => { window.PAYWALL_FORCE = [+a - 1]; }],

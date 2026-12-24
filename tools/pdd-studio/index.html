@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конструктор билетов · По зеркалам</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<header><div class="shell head">
+  <div class="brand"><svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true"><rect width="42" height="42" rx="12" fill="#163a32"/><path d="M8 32 16 10h10l8 22H8Z" fill="#c6f381"/><path d="M21 13v5m0 4v7" stroke="#163a32" stroke-width="2.8"/></svg>По зеркалам</div>
+  <nav aria-label="Разделы"><button id="create" aria-current="page">Конструктор</button><button id="browse">Заезды</button><button id="allQuestions">План · 100</button><button id="mine">Мои билеты <span id="amount">0</span></button></nav>
+  <span class="local">На этом компьютере</span>
+</div></header>
+<main class="shell">
+<section id="editor">
+  <div class="intro"><h1>Конструктор заездов</h1><p>Выбери шаблон или опиши ситуацию. Перетащи объекты на карте и проверь задание за рулём.</p></div>
+  <form id="form">
+    <label>Шаблон<select id="preset"><option value="" disabled>Выбери шаблон</option></select></label>
+    <label>Твой запрос<textarea id="prompt" rows="1" maxlength="1800" autocomplete="off" placeholder="Например, красный светофор, старт за 35 м">Билет 9, вопрос 14</textarea></label>
+    <button id="build" class="primary" type="submit">Собрать заезд</button>
+    <p id="warning" role="alert" hidden></p>
+  </form>
+  <div class="columns">
+    <div class="side">
+      <section id="workspace" aria-label="Редактор карты">
+        <div class="maphead"><h2>Карта уровня</h2><button id="undo" disabled>↶ Отменить</button><button id="resetMap">Сбросить</button></div>
+        <svg id="map" viewBox="0 0 540 354" role="group" aria-label="Карта сверху. Перемещай объекты мышью или стрелками" tabindex="0"></svg>
+        <div class="inspector"><select id="selected" aria-label="Объект карты"></select><button id="less" aria-label="Сместить на метр назад">−</button><output id="measure"></output><button id="more" aria-label="Сместить на метр вперёд">+</button><button id="remove" hidden>Убрать</button></div>
+        <select id="ruleObject" aria-label="Поставить объект задания"><option value="">Поставить объект задания…</option></select>
+        <div id="palette" aria-label="Добавить на карту"></div>
+        <p id="mapHint" role="status"></p>
+        <details id="author"><summary>Изменить вопрос и ответы</summary>
+          <label>Вопрос<textarea rows="2" id="question"></textarea></label>
+          <label>Варианты через /<textarea rows="2" id="answers"></textarea></label>
+          <label>Номер верного ответа<input id="correct" type="number" min="1" max="5"></label>
+          <label>Разбор<textarea rows="2" id="reason"></textarea></label>
+          <button id="applyQuestion">Применить к карте</button>
+          <p id="authorStatus" role="alert"></p>
+        </details>
+      </section>
+      <details id="help"><summary>Как описать уровень в запросе</summary>
+        <p>Один запрос за раз. Нажми Ctrl + Enter или ⌘ + Enter. Примеры можно открыть сразу.</p>
+        <div id="examples"></div>
+        <p>У перекрёстка задай цвет грузовика. Для прямого участка добавь «старт за 30 м». Диапазон от 20 до 50 м.</p>
+        <p>Чтобы добавить объект, допиши «| конус слева за 10 м». Расстояние отсчитывается до центра карты. Также доступны дерево, автомобиль и ограждение.</p>
+        <p>Основные объекты привязаны к полосе или обочине. Знак STOP и светофор перемещаются со стоп-линией, а пешеход вместе с переходом. Для смены правила выбери другой шаблон.</p>
+      </details>
+    </div>
+    <div class="stage">
+      <div id="ticket" aria-live="polite"></div>
+      <div id="foot"><span id="reference"></span><button id="save">Сохранить</button></div>
+      <div role="status" id="notice"></div>
+    </div>
+  </div>
+</section>
+<section id="library" hidden>
+  <div class="intro"><h1 id="heading"></h1><p id="caption"></p></div>
+  <div id="stats"></div>
+  <div class="bar">
+    <input id="search" type="search" placeholder="Номер, тема или ситуация" aria-label="Найти билет">
+    <select id="type" aria-label="Тип ситуации"><option value="">Все ситуации</option></select>
+    <select id="mode" aria-label="Формат"><option value="">Все форматы</option><option value="drive">С заездом</option><option value="card">Только карточка</option><option value="draft">Черновик</option></select>
+  </div>
+  <div class="bar" id="files"><button id="export">Скачать JSON</button><button id="pick">Импортировать</button><input id="import" type="file" accept=".json,application/json" hidden></div>
+  <div id="fileStatus" role="status"></div>
+  <p id="count"></p>
+  <div id="list"></div>
+</section>
+</main>
+<section id="player" aria-label="Пробный заезд" aria-hidden="true" inert>
+  <div id="panel"><button id="back">← К билету</button><strong id="driveTitle"></strong><button id="retry">Повторить</button></div>
+  <iframe id="game" src="/game" title="По зеркалам. Тренировка" allow="fullscreen"></iframe>
+  <div id="finish" hidden><div><h2 id="outcome" tabindex="-1"></h2><p id="explain"></p><button id="once" class="primary">Повторить заезд</button><button id="exit">Вернуться к билету</button></div></div>
+</section>
+</body></html>

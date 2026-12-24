@@ -142,12 +142,52 @@ const cloud = await page.evaluate(() => {
 check('облако: пустой локальный ключ берётся из облака, занятый не затирается, __ysave шлёт все trainer_* (@dist-yandex-cloud-merge)',
   cloud.traffic === 'dense' && cloud.marks === '1' && cloud.keys === cloud.all && cloud.keys > 0 && cloud.onlyTrainer, JSON.stringify(cloud));
 
+const topic=await page.evaluate(()=>{
+  menuGo('main');
+  const tap=act=>ovCard.querySelector('[data-act="'+act+'"]')?.click();
+  tap('menu:pdd');
+  const noSale=()=>menu.scr==='pdd' && !/₽|Купить/.test(ovCard.innerText) && !payScreen && !pddPack;
+  let free=noSale();
+  const pair=[];
+  for(const id of ['b11q15','b12q15']){
+    const q=pddCurrent();
+    if(q?.id!==id)break;
+    tap('pdd:select:'+q.answer);
+    tap('pdd:wheel');
+    if(paused||pdd?.lesson!==q||!level.city||acct||opt.camMode!==CAM_FP)break;
+    document.getElementById('pddChoices').querySelectorAll('button')[q.scene.solution]?.click();
+    for(let i=0;i<1200&&!paused;i++){
+      input.back=pdd.engine.pedal()==='back';
+      input.fwd=!input.back;
+      simTick(1/60);
+    }
+    if(!paused||pdd?.result!=='safe')break;
+    pair.push(id);
+    tap('pdd:advance');
+  }
+  free=free&&noSale()&&!pddCurrent();
+  const summary=ovCard.querySelector('.pdd-page')?.innerText;
+  if(!paused)return {free,pair,summary,drives:false,back:false};
+  tap('pdd:priority');
+  tap('pdd:pick:yield');
+  document.getElementById('pddDrive')?.click();
+  const drives=!paused && !!level.city && !acct;
+  if(drives){ escAct(); tap('pdd:exit'); tap('back'); }
+  return {free,pair,summary,drives:drives&&pair.length===2,back:menu.scr==='main'};
+});
+check('заезд на площадке (@dist-pdd-entry)',topic.drives,topic.pair.join(', '));
+check('тема без кассы (@dist-pdd-store)',topic.free,topic.free?'':topic.summary);
+check('выход к меню (@dist-pdd-exit)',topic.back);
+
 /* 6. уровень стартует и едет без ошибок в консоли */
 await page.evaluate(() => { doAct('start'); loadLevel(0); });
 await page.waitForTimeout(3000);
 /* opt.* читаются на буте, раньше, чем init SDK дольёт облако в localStorage — облачная настройка
    вступает в силу со следующего запуска, поэтому коробка здесь не проверяется (доска #184) */
-const run = await page.evaluate(() => ({ level: game.li, paused, faces: typeof facesFrame === 'number' ? facesFrame : -1 }));
+const run = await page.evaluate(async () => {
+  for(let n=0;n<12 && !facesFrame;n++) await new Promise(resolve=>requestAnimationFrame(resolve));
+  return { level: game.li, paused, faces: typeof facesFrame === 'number' ? facesFrame : -1 };
+});
 check('уровень 1 запущен из билда площадки: кадр идёт, консоль чистая (@dist-yandex-console-clean)',
   run.level === 0 && !run.paused && run.faces > 0 && errors.length === 0,
   JSON.stringify(run) + (errors.length ? ' ошибки: ' + errors.join(' | ') : ''));

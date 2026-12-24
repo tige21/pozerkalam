@@ -14,6 +14,13 @@ function unitCheck() {
     else fails.push(group + ' · ' + what + ': ожидали ' + want + ' ±' + tol + ', получили ' + (+got.toFixed(4)));
   };
 
+  g('занятость пересечения путей');
+  ok('выехал перед грузовиком',pddConflict(true,1,3,2,4));
+  ok('въехал под кузов',pddConflict(true,3,5,2,4));
+  ok('задний край уже вышел',!pddConflict(true,4,5,2,4));
+  ok('успел освободить',!pddConflict(true,1,2,2,4));
+  ok('главная',!pddConflict(false,1,3,2,4));
+
   g('геометрия поворота');
   const sw = sweep(CAR.maxSteer);
   near('радиус задней оси на упоре 3,84 м', sw.R, 3.84, 0.01);
@@ -178,6 +185,14 @@ function unitCheck() {
   near('в режиме P газ не трогает машину', car.vel, 0, 1e-9);
   reset('D'); drive(4, {});
   near('в D без газа машина ползёт на крипе', car.vel, CAR.creep, 0.2);
+  const oldPdd=pdd;
+  try{
+    pdd={engine:{pilot:true}};
+    reset('D'); drive(4);
+    near('до решения на перекрёстке машина стоит',car.vel,0,1e-9);
+    drive(0.1,{fwd:true}); drive(4);
+    near('после короткого касания газа машина останавливается',car.vel,0,1e-9);
+  }finally{pdd=oldPdd;}
   reset('D'); drive(4, { fwd: true });
   ok('газ разгоняет заметно выше крипа', car.vel > CAR.creep * 2);
   reset('D'); car.vel = CAR.maxF; drive(3, { fwd: true });

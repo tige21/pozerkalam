@@ -47,9 +47,10 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
 
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 fs.mkdirSync(BUILD, { recursive: true });
-/* битая сборка для проверки отказа: у передней грани обрезан base64, распаковка картинки падает */
 const brokenPath = path.join(BUILD, 'cabin-fallback.html');
-fs.writeFileSync(brokenPath, html.replace(/(data-asset="cabin-pz" alt="" src="data:image\/webp;base64,)[A-Za-z0-9+/=]+/, '$1AAAA'));
+const broken = html.replace(/(data-asset="cabin-pz" alt="" data-face=")[^"]+/, (_,prefix)=>prefix+'0000000000');
+if (broken === html) throw Error('Для проверки отказа нужна передняя грань салона');
+fs.writeFileSync(brokenPath, broken);
 
 const browser = await chromium.launch({ executablePath: findChrome(), headless: true });
 
@@ -343,11 +344,18 @@ check('куб отрендерен на текущих константах inde
   fresh.status === 0, (fresh.stderr || fresh.stdout).trim().split('\n').pop());
 
 /* ---- отказ ---- */
-const bad = await openPage(FAULT === 'normal' ? path.join(ROOT, 'index.html') : brokenPath);
-check('битая грань куба: рисуется прежний салон, предупреждение [assets] одно, исключений нет (@render-cabin-fallback)',
-  bad.frame.state === 'failed' && bad.frame.interior === 1 && bad.frame.cube === 0 && bad.warns.length === 1 && !bad.errors.length,
-  JSON.stringify({ ...bad.frame, warns: bad.warns, errors: bad.errors }));
-await bad.context.close();
+for (const kind of ['битая картинка','оборванная запись']) {
+  if (kind === 'оборванная запись') {
+    const truncated = html.replace(/(data-asset="cabin-pz" alt="" data-face="[^"]+)[^"]"/, '$1"');
+    if (truncated === html) throw Error('Не удалось оборвать запись грани');
+    fs.writeFileSync(brokenPath, truncated);
+  }
+  const bad = await openPage(FAULT === 'normal' ? path.join(ROOT, 'index.html') : brokenPath);
+  check(kind + ' · прежний салон, одно предупреждение, без исключений (@render-cabin-fallback)',
+    bad.frame.state === 'failed' && bad.frame.interior === 1 && bad.frame.cube === 0 && bad.warns.length === 1 && !bad.errors.length,
+    JSON.stringify({ ...bad.frame, warns: bad.warns, errors: bad.errors }));
+  await bad.context.close();
+}
 
 /* ---- кузов: без модели — прежний лофт и одно предупреждение ---- */
 const carBrokenPath = path.join(BUILD, 'car-fallback.html');
