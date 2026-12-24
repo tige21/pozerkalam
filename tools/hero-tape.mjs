@@ -77,7 +77,7 @@ const srv = http.createServer((rq, rs) => {
   });
 });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${srv.address().port}/`;
+const url = `http://127.0.0.1:${srv.address().port}/metodika/`;
 
 const browser = await chromium.launch({ executablePath: chromePath() });
 let bad = 0;

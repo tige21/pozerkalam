@@ -22,34 +22,74 @@ for (const vp of [{width:1920,height:1080},{width:1440,height:900},{width:1440,h
     const glued=[...document.querySelectorAll('h1,h2')].some(h=>/[а-яё],[а-яё]|[а-яё]\d/i.test(h.innerText.replace(/\s+/g,' ')));
     const head=document.querySelector('header.site .wrap');
     const overflow=head.scrollWidth>head.clientWidth+1;
-    const cv=document.querySelector('.hero-canvas'), g=cv.getContext('2d');
-    const d=g.getImageData(0,Math.round(cv.height*0.72),cv.width,1).data;
-    let road=0; for(let i=0;i<d.length;i+=4) if(d[i]>20) road++;
-    return {hs,glued,overflow,roadPx:road,cvW:cv.width};
+    const road=document.querySelector('.crossing').getBoundingClientRect();
+    return {hs,glued,overflow,road:road.width>200&&road.height>135&&road.bottom<=innerHeight};
   });
   const ctas=pg.locator('.hero-cta a');
   const links=await ctas.evaluateAll(links=>links.map(a=>[a.getAttribute('href'),a.innerText.trim()]));
   say(links[0]?.[0]==='/play/'&&links[0][1]==='Начать тренировку', 'первая кнопка открывает обычную игру');
   say(links[1]?.[0]==='/play/?mode=pdd'&&links[1][1]==='Попробовать 2 билета', 'вторая кнопка открывает билеты ПДД');
-  const visible=await ctas.evaluateAll(links=>links.length===2&&links.every(a=>{
+  const visible=await pg.locator('#pdd .starts a').evaluateAll(nodes=>nodes.length===2&&nodes.every(a=>{
     const r=a.getBoundingClientRect();
-    return r.height>=40&&r.top>=0&&r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===a;
+    return r.height>=36&&r.top>=0&&r.bottom<=innerHeight&&a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
   }));
-  say(visible,`${vp.width}x${vp.height}: обе кнопки доступны на первом экране`);
-  say(/билет[а-я]* ПДД/i.test(await pg.locator('.final-price').innerText()), 'билеты в описании Премиума');
+  say(visible,`${vp.width}x${vp.height}: оба перехода доступны на первом экране`);
+  const starts=await pg.locator('#pdd .starts a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
+  say(starts[0]==='/play/?mode=pdd'&&starts[1]==='/play/'&&await pg.locator('header.site a.btn').getAttribute('href')==='/play/', 'ссылки на оба режима');
+  say(await pg.locator('#pdd button, #pdd canvas, #pdd iframe, #pdd form').count()===0, 'задание открывается только в игре');
+  say(await pg.locator('header.site a[href="#premium"]').isVisible(),'Премиум виден в шапке');
+  say(await pg.locator('#pdd .starts .btn').innerText()==='Попробовать бесплатно','главная кнопка предлагает бесплатную пробу');
+  say(await pg.locator('#premium a.btn').getAttribute('href')==='/play/', 'из Премиума доступно меню игры');
+  const terms=(await pg.locator('.final-price').innerText()).replace(/\s+/g,' ');
+  say(/100 вопросов ПДД/.test(terms)&&/87 заездов из салона/.test(terms)&&/13 разборов без заезда/.test(terms)&&/33 уровня/.test(terms)&&
+      /149 ₽ навсегда/.test(terms),'в Премиуме указаны состав подборки и разовая цена');
   say(!m.hs, `${vp.width}x${vp.height}: нет горизонтальной прокрутки`);
   say(!m.glued, `${vp.width}x${vp.height}: слова в заголовках не слиплись`);
   say(!m.overflow, `${vp.width}x${vp.height}: шапка не переполнена`);
-  say(m.roadPx > m.cvW*0.5, `${vp.width}x${vp.height}: улица видна на первом экране (${m.roadPx}/${m.cvW} px)`);
+  say(m.road, `${vp.width}x${vp.height}: перекрёсток виден целиком`);
+  await pg.goto(base+'/metodika/',{waitUntil:'networkidle'});
+  const street=await pg.evaluate(()=>{
+    const cv=document.querySelector('.hero-canvas'), g=cv.getContext('2d');
+    const d=g.getImageData(0,Math.round(cv.height*0.72),cv.width,1).data;
+    let road=0; for(let i=0;i<d.length;i+=4) if(d[i]>20) road++;
+    return road>cv.width*0.5;
+  });
+  say(street,`${vp.width}x${vp.height}: показ парковки работает на странице методики`);
   say(errs.length===0, `${vp.width}x${vp.height}: без ошибок JS`);
   await ctx.close();
+}
+
+{
+  const pg=await br.newPage({isMobile:true,hasTouch:true});
+  await pg.goto(base+'/');
+  await pg.evaluate(()=>document.fonts.ready);
+  for(const [width,height] of [[390,844],[844,390],[844,296],[760,360],[761,360],[640,284],[568,264],[320,480]]) {
+    await pg.setViewportSize({width,height});
+    const layout=await pg.evaluate(async()=>{
+      const img=document.querySelector('.hero-cta picture img');
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      await img.decode();
+      const frame=img.getBoundingClientRect();
+      const controls=[...document.querySelectorAll('#pdd .starts a,#pdd .note')];
+      return {
+        fits:controls.length===3&&controls.every(el=>{
+          const r=el.getBoundingClientRect();
+          return r.height>0&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;
+        }),
+        fullFrame:frame.width>=innerWidth*.7&&Math.abs(frame.width/frame.height-img.naturalWidth/img.naturalHeight)<.01
+      };
+    });
+    say(layout.fits,`${width}×${height}: оба перехода и подпись видны без прокрутки`);
+    say(layout.fullFrame,`${width}×${height}: стоп-кадр крупный и без обрезки`);
+  }
+  await pg.close();
 }
 
 // 2. Клавиатура: скрытая копия не должна ловить фокус
 console.log('КЛАВИАТУРА');
 {
   const ctx=await br.newContext({viewport:{width:1440,height:900}}); const pg=await ctx.newPage();
-  await pg.goto(base+'/',{waitUntil:'networkidle'}); await pg.waitForTimeout(500);
+  await pg.goto(base+'/metodika/',{waitUntil:'networkidle'}); await pg.waitForTimeout(500);
   const hero=await pg.evaluate(()=>{const h=document.getElementById('hero');return {top:h.offsetTop,span:h.offsetHeight-h.querySelector('.hero-stage').offsetHeight};});
   await pg.evaluate(y=>window.scrollTo(0,y), hero.top+hero.span*0.7); await pg.waitForTimeout(700);
   const reach=await pg.evaluate(()=>{
@@ -69,10 +109,18 @@ console.log('КЛАВИАТУРА');
 console.log('REDUCED-MOTION');
 {
   const ctx=await br.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'}); const pg=await ctx.newPage();
-  await pg.goto(base+'/',{waitUntil:'networkidle'}); await pg.waitForTimeout(600);
+  await pg.goto(base+'/metodika/',{waitUntil:'networkidle'}); await pg.waitForTimeout(600);
   const m=await pg.evaluate(()=>{const h=document.getElementById('hero');
     return {heroH:h.offsetHeight, stageH:h.querySelector('.hero-stage').offsetHeight, docH:document.body.scrollHeight};});
   say(m.heroH<=m.stageH+4, `герой не создаёт мёртвой прокрутки (${m.heroH} ≈ ${m.stageH})`);
+  await pg.setViewportSize({width:360,height:640});
+  const reachable=await pg.locator('.hero-copy .btn').evaluate(a=>{
+    const r=a.getBoundingClientRect();
+    return r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===a;
+  });
+  say(reachable,'360×640: подсказка парковки не перекрывает ссылку на тренировку');
+  await pg.goto(base+'/');
+  say(await pg.locator('.crossing').evaluate(img=>img.complete&&img.naturalWidth>0),'на первом экране загружен кадр из салона');
   await ctx.close();
 }
 

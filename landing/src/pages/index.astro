@@ -1,49 +1,10 @@
 ---
 import Base from '../layouts/Base.astro';
-
-const penalties = [
-  { n: '5', what: 'Проезд на красный, не уступил дорогу, наезд на препятствие, выезд на встречную, пересёк сплошную' },
-  { n: '3', what: 'Откат на подъёме больше 30 см, проехал стоп-линию, встал на переходе, наехал на бордюр' },
-  { n: '1', what: 'Не включил поворотник, поехал с затянутым ручником' },
-];
-
-const groups = [
-  { n: '1–13', t: 'Двор. ', d: 'Параллельная парковка справа и слева, задним ходом в карман, разворот в три приёма, змейка, гараж.' },
-  { n: '14–19', t: 'Габариты. ', d: 'Встаёшь там, где, по-твоему, осталось 20 сантиметров. Цифра зазора закрыта, пока не остановишься.' },
-  { n: '20–22', t: 'Площадка. ', d: 'Эстакада с ручником и откатом не больше 30 сантиметров, задний ход по коридору, остановка у тротуара.' },
-  { n: '23–31', t: 'Город. ', d: 'Светофоры, переходы, трамвайные пути, кольцо, сплошная, знаки приоритета. Грубая ошибка отменяет заезд.' },
-  { n: '32', t: 'Экзамен. ', d: 'Девять-десять команд инспектора, три разных маршрута.' },
-];
-
-const who = [
-  {
-    h: 'Через две недели город',
-    p: 'Занятие раз в неделю, а манёвр надо повторить десять раз. Для параллельной парковки справа и слева выбери уровни 5 и 10. Подсказка покажет, где повернуть руль и как узнать нужный момент.',
-  },
-  {
-    h: 'Права есть, во двор не заезжаю',
-    p: 'Уровни 14–19 про зазор: сначала оцениваешь на глаз, потом смотришь, на сколько ошибся. Цифра открывается, когда остановишься.',
-  },
-  {
-    h: 'Год не садился за руль',
-    p: 'Начни со двора: тринадцать уровней открыты сразу, заезд можно повторять сколько нужно.',
-  },
-];
-
-const feats = [
-  { t: 'Показ', d: 'Машина проедет уровень сама и объяснит каждый приём: первый — за 25 секунд.' },
-  { t: 'Габариты на асфальте', d: 'Машина обведена по контуру, ближний угол краснеет с расстоянием. Клавиша B убирает подсказки по одной.' },
-  { t: 'Зазоры со всех сторон', d: 'Спереди, сзади, слева, справа — до сантиметра. Рядом 5,4 и 8,2 метра, которые из-за руля не видно.' },
-  { t: 'Три зеркала', d: 'Салонное и два боковых, каждое настраивается пальцем. Три учебных положения.' },
-  { t: 'Вид из-за руля', d: 'Клавиша V сажает за руль, C возвращает камеру за машину.' },
-  { t: 'Линия проезда', d: 'Клавиша G рисует на асфальте траекторию образцового заезда.' },
-  { t: 'Своя площадка', d: 'Редактор: свой двор из стен, машин и конусов. Пять слотов.' },
-  { t: 'На телефоне', d: 'Экранные кнопки вместо клавиш, настройки и уровни — по кнопке паузы.' },
-];
 ---
 <Base
-  title="По зеркалам — тренажёр парковки и подготовки к экзамену в ГИБДД"
-  description="Браузерный тренажёр манёвров: параллельная парковка по зеркалам, чувство габаритов, эстакада, экзаменационный маршрут со штрафными баллами по регламенту 2026. Уровни 1–10 и два билета ПДД бесплатно, Премиум — 149 ₽ навсегда. Без установки, работает на телефоне."
+  page="home"
+  title="Ожившие билеты ПДД и тренажёр парковки · По зеркалам"
+  description="Реши два вопроса ПДД и проедь перекрёстки из салона. Бесплатно, без регистрации. В тренажёре есть парковка по зеркалам и экзамен с инспектором."
 >
   <script type="application/ld+json" is:inline set:html={JSON.stringify({
     '@context': 'https://schema.org',
@@ -53,424 +14,178 @@ const feats = [
     operatingSystem: 'Web',
     url: 'https://pozerkalam.space/play/',
     inLanguage: 'ru',
-    description: 'Браузерный тренажёр манёвров: параллельная парковка по зеркалам, чувство габаритов, эстакада и экзаменационный маршрут со штрафными баллами по регламенту.',
+    description: 'Тренажёр вождения в браузере. Парковка по зеркалам, билеты ПДД с заездами из салона и экзамен с инспектором.',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'RUB' },
   })} />
 
-  <section class="hero" id="hero">
-    <div class="hero-stage">
-      <canvas class="hero-canvas" aria-hidden="true"></canvas>
-      <div class="hero-scrim" aria-hidden="true"></div>
-      <noscript>
-        <img class="hero-fallback" src="/shots/parallel.webp" width="2000" height="1250"
-             alt="Параллельная парковка в тренажёре: машина под 45 градусов к бордюру, на экране габаритная рамка и зазоры до соседних машин." />
-      </noscript>
-
-      <div class="hero-copy">
-        <h1>Научись парковаться по зеркалам</h1>
-        <p class="lead lede">Выбери механику или автомат. Пройди 33 уровня в браузере
-          от знакомства с габаритами до экзамена с инспектором и штрафными баллами.</p>
-        <p class="hero-cta">
-          <a class="btn lg" href="/play/">Начать тренировку</a>
-          <a class="btn lg quiet" href="/play/?mode=pdd">Попробовать 2 билета</a>
-        </p>
-        <p class="hero-note">Уровни 1–10 и два билета ПДД — бесплатно и без регистрации. Премиум — 149&nbsp;₽ навсегда.</p>
+  <section class="wrap scene trial" id="pdd" aria-labelledby="pdd-title">
+    <img class="crossing" src="/shots/pdd-crossing.webp" width="1800" height="1200" fetchpriority="high"
+      alt="Вид из салона. Впереди знак «Главная дорога», слева трамвай, справа грузовик." />
+    <div class="intro">
+      <div class="heading">
+        <p class="mode">Ожившие билеты ПДД</p>
+        <h1 id="pdd-title">Билеты знаешь. <br />А проедешь?</h1>
       </div>
-
-      <div class="hero-coach" aria-hidden="true">
-        <span class="hero-wheel"></span>
-        <b data-step-title>Зеркала вровень</b>
-        <span data-step-act>Едешь вдоль ряда в 0,8 м: твоё зеркало против его зеркала, твоя корма — на полметра позади его кормы. Стоп.</span>
-      </div>
-      <div class="hero-tel" aria-hidden="true">
-        <div><span class="tel-k">до бордюра</span><span class="tel-v" data-tel="kerb">3,00</span><span class="tel-u">м</span></div>
-        <div><span class="tel-k">до задней</span><span class="tel-v" data-tel="rear">3,00</span><span class="tel-u">м</span></div>
-        <div><span class="tel-k">руль</span><span class="tel-v tel-w" data-tel="wheel">прямо</span></div>
-        <div><span class="tel-k">передача</span><span class="tel-v" data-tel="gear">D</span></div>
-      </div>
-      <div class="hero-prog" aria-hidden="true"><i></i></div>
-    </div>
-  </section>
-
-  <section class="scene">
-    <div class="wrap">
-      <h2>Три ситуации, где не хватает практики</h2>
-      <div class="prose scene-body">
-        <p>Начинай с той, которая твоя: все уровни открыты сразу.</p>
-      </div>
-
-      <div class="cols">
-        {who.map((w) => (
-          <div><h3>{w.h}</h3><p>{w.p}</p></div>
-        ))}
-      </div>
-
-      <div class="card who-card">
-        <p>Все три — мои. Часов практики в автошколе мне не хватило. Повторять манёвр между
-          занятиями было негде.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="scene">
-    <div class="wrap">
-      <h2>33 уровня: от двора до экзамена</h2>
-      <div class="scene-col">
-        <div class="prose scene-body">
-          <p>Все открыты сразу — начинай с того, что не выходит. Уровень помнит заезды,
-            чистые проезды и лучшее время, упражнения на габариты — лучшую точность в
-            сантиметрах. Экран выбора считает готовность к экзамену: сколько из семнадцати
-            экзаменационных уровней пройдено чисто, и называет те, что остались.</p>
+      <div class="actions">
+        <p class="lead">Слева трамвай, справа грузовик. Реши, кому уступить, и проедь перекрёсток сам.</p>
+        <div class="starts">
+          <a class="btn" href="/play/?mode=pdd">Попробовать бесплатно</a>
+          <a class="other" href="/play/">Другие режимы <span aria-hidden="true">→</span></a>
         </div>
-
-        <dl class="groups">
-          {groups.map((g) => (
-            <div><dt>{g.n}</dt><dd><b>{g.t}</b>{g.d}</dd></div>
-          ))}
-        </dl>
+        <p class="note">2 заезда в браузере без регистрации</p>
       </div>
-
-      <figure class="shot">
-        <img src="/shots/drill.webp" width="2000" height="1250" loading="lazy" decoding="async"
-             alt="Упражнение на габариты: машина у стены, показание зазора спереди закрыто знаком вопроса." />
-        <figcaption>Упражнение на габариты: зазор спереди закрыт, пока не остановишься.</figcaption>
-      </figure>
     </div>
   </section>
 
-  <section class="scene">
-    <div class="wrap">
-      <h2>Подсказка ведёт манёвр шаг за шагом</h2>
-      <div class="prose scene-body">
-        <p>Карточка сверху называет одно действие и признак, что оно закончено: «полный руль
-          вправо, медленно назад — пока угол к цели не дойдёт до 45°». Рядом счётчик:
-          цель 45°, сейчас 12°.</p>
+  <section class="wrap scene practice" aria-label="Бесплатные тренировки">
+    <div class="hero-cta">
+      <div>
+        <img src="/clips/mirrors.webp" width="960" height="600" alt="Вид из салона при парковке вдоль бордюра" />
+        <h2>Парковка по зеркалам</h2>
+        <p>Сдай назад в карман. Подсказка покажет, когда повернуть руль. Первые 10 уровней бесплатны.</p>
+        <a class="btn quiet" href="/play/">Начать тренировку</a>
       </div>
-
-      <div class="feats">
-        {feats.map((f) => (
-          <div><h3>{f.t}</h3><p>{f.d}</p></div>
-        ))}
+      <div>
+        <picture>
+          <source media="(max-width: 560px)" srcset="/shots/pdd-review-mobile.webp" width="1030" height="780" />
+          <img src="/shots/pdd-review.webp" width="1660" height="768" alt="Стоп-кадр из второго билета. Легковая ещё поворачивает. Игра показывает ошибку, объясняет правило и предлагает повторить заезд." />
+        </picture>
+        <h2>Разбор ошибки на стоп-кадре</h2>
+        <p>Ты жмёшь на газ и тормоз, игра помогает рулить. Выехал рано? Посмотри, кому надо было уступить, и повтори заезд.</p>
+        <a class="btn" href="/play/?mode=pdd">Попробовать 2 билета</a>
       </div>
-
-      <figure class="shot">
-        <video class="clip" width="960" height="600" muted loop playsinline preload="none"
-               poster="/clips/mirrors.webp"
-               aria-label="Параллельная парковка из-за руля: подсказка ведёт манёвр, в правом зеркале появляется угол задней машины.">
-          <source src="/clips/mirrors.mp4" type="video/mp4" />
-        </video>
-        <figcaption>Вид из-за руля: подсказка сверху, зеркала по краям, зазоры снизу.</figcaption>
-      </figure>
     </div>
   </section>
 
-  <section class="scene">
-    <div class="wrap">
-      <h2>Семь штрафных баллов — не сдал</h2>
-      <div class="scene-col">
-        <div class="prose scene-body">
-          <p>Команда инспектора приходит заранее: «через 60 метров направо». Баллы считают по
-            регламенту 2026, в протоколе — карта заезда с красными точками на ошибках и
-            кнопкой «отработать приём» у каждой.</p>
-        </div>
-
-        <ul class="pen">
-          {penalties.map((p) => (
-            <li><span class="pen-n tel-v">{p.n}</span><span class="pen-w">{p.what}</span></li>
-          ))}
+  <section class="wrap final" id="premium" aria-labelledby="premium-title">
+    <div class="final-price">
+      <div>
+        <h2 id="premium-title">Премиум</h2>
+        <p class="price">149&nbsp;₽ навсегда</p>
+        <p class="note">Один платёж, без подписки</p>
+      </div>
+      <div class="benefits">
+        <ul>
+          <li><strong>100 вопросов ПДД</strong> в подборке</li>
+          <li>87 заездов из салона и 13 разборов без заезда</li>
+          <li>Все 33 уровня, включая город, езду в пробке и экзамен с инспектором</li>
         </ul>
-
-        <div class="card stop scene-card">
-          <p>Грубая ошибка отменяет попытку целиком, как в жизни. Касание бордюра пишут в
-            протокол, но попытку оставляют: улица 6,6 метра, новичок её заденет.</p>
-        </div>
+        <p>В игре открой «Настройки» → «Премиум» и войди через VK&nbsp;ID или Яндекс&nbsp;ID.</p>
+        <a class="btn" href="/play/">Перейти в игру <span aria-hidden="true">→</span></a>
       </div>
-
-      <figure class="shot">
-        <video class="clip" width="960" height="600" muted loop playsinline preload="none"
-               poster="/clips/city.webp"
-               aria-label="Кольцо в городе: машина стоит под знаком «уступи», пропускает едущего по кольцу и выходит на свой съезд.">
-          <source src="/clips/city.mp4" type="video/mp4" />
-        </video>
-        <figcaption>Кольцо: уступаешь тем, кто уже на нём, перед своим съездом — правый.</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="final">
-    <div class="wrap">
-      <h2>Открой и поезжай</h2>
-      <p class="lead">33 уровня и экзаменационный маршрут. После первого
-        открытия работает и без сети.</p>
-      <p><a class="btn lg" href="/play/">Начать тренировку</a></p>
-
-      <div class="card final-why final-price">
-        <h3>Цена</h3>
-        <p>Уровни 1–10 бесплатны. Премиум стоит <b>149&nbsp;₽ один раз и навсегда</b>. С 11-го уровня
-          доступны упражнения на габариты, площадка, город, езда в пробке, практика и экзамен с инспектором.
-          В Премиум входят все 100 вопросов из билетов ПДД. В 87 ситуациях ты садишься за руль,
-          ещё 13 разбираешь без заезда. Два первых заезда по билетам бесплатны.
-          Покупка привязана к VK ID или Яндекс ID. Войди с тем же аккаунтом на любом устройстве.
-          Условия покупки в <a href="/oferta/">оферте</a>.</p>
-      </div>
-
-      <div class="card final-why">
-        <h3>Я написал это для себя</h3>
-        <p>С одного объяснения у меня не получалось. Манёвр показывали раз за занятие, а
-          повторить его десять раз было негде — к городу я подошёл, сделав параллельную
-          парковку дважды. Такого приложения на русском не нашёл, поэтому написал сам.
-          Здесь заезд повторяется сколько нужно: на занятиях, перед экзаменом и после прав.</p>
-      </div>
-      <p class="final-alt">Сначала разобрать метод — <a href="/metodika/">три точки руля</a>.
-        Для автошколы — <a href="/avtoshkolam/">условия пилота</a>.</p>
     </div>
   </section>
 </Base>
 
 <style>
-  /* Герой: прокрутка тянет один прикреплённый кадр — это и есть манёвр. Высота задаёт,
-     сколько скролла уходит на показ: прокрутка сцены = высота − 100vh (`park.js`, span).
-     Копия уходит на 10 % прокрутки, поэтому высота и длина ленты реплик — связанная пара,
-     и считается она в пикселях прокрутки на реплику (порог читаемости — 110 px на десктопе
-     и 90 px на телефоне, примерно один щелчок колеса; замер — tools/hero-tape.mjs). Было
-     240vh: 1260 px прокрутки на 1440×900 и 1,4 экрана без единой строки текста — кто не
-     понял с первого экрана, уходил здесь. 185vh даёт 765 px, из них 689 px молчащих
-     (0,77 экрана) и по 111 px на каждую из шести реплик. Короче сделать нельзя, не выкинув
-     реплику: на 150vh их достаётся по 90 px, на 175vh — по 98 px. */
-  .hero { height: 185vh; position: relative; padding: 0; }
-  @media (prefers-reduced-motion: reduce) { .hero { height: auto; } }
-  .hero-stage {
-    position: sticky; top: 0; height: 100vh; height: 100svh;
-    overflow: hidden; background: var(--asphalt);
+  .trial {
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: clamp(32px, 4vw, 64px); align-items: center;
+    padding-block: clamp(34px, 6vh, 82px) clamp(44px, 6vh, 56px);
   }
-  .hero-canvas { position: absolute; inset: 0; display: block; }
-  /* Сцена стоит на месте всю прокрутку, уходит только копия, поэтому читаемость
-     даёт градиент. Его границы ставит скрипт по реальному низу блока копии
-     (--scrim-a/b): проценты от высоты расходились с текстом на низких экранах. */
-  .hero-scrim {
-    position: absolute; inset: 0; z-index: 1; pointer-events: none;
-    background: linear-gradient(180deg,
-      var(--asphalt) 0 var(--scrim-a, 30%),
-      rgba(11,15,20,.55) calc(var(--scrim-a, 30%) + (var(--scrim-b, 60%) - var(--scrim-a, 30%)) * 0.55),
-      rgba(11,15,20,0) var(--scrim-b, 60%));
-    transition: opacity .55s ease;
+  .crossing {
+    display: block; width: 100%; aspect-ratio: 1.77; height: auto; object-fit: cover; object-position: center bottom; border-radius: 20px;
+    box-shadow: 0 18px 55px #0003;
   }
-  .hero.open .hero-scrim { opacity: 0; }
-  .hero-fallback { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
-
-  /* Заголовок стоит по центру, как афиша, и уходит один раз — дальше кадром
-     распоряжается сцена. Остальная страница остаётся по левой оси. */
-  .hero-copy {
-    position: absolute; left: 50%; transform: translateX(-50%);
-    top: clamp(44px, 8.5vh, 104px); width: min(100% - var(--gut) * 2, 900px);
-    text-align: center; z-index: 2;
-    transition: opacity .5s ease, transform .5s ease;
+  .mode { margin: 0 0 .8em; color: var(--kerb); font-size: .98rem; font-weight: 600; }
+  h1 { font-size: clamp(2.25rem, 3.85vw, 3.4rem); line-height: 1.04; }
+  .heading h1 br { display: inline; }
+  .lead { font-size: clamp(1.05rem, 1.39vw, 1.21rem); margin: .9em 0 1.1em; text-wrap: pretty; }
+  .starts { display: flex; align-items: center; gap: 22px; }
+  .starts .btn { padding-inline: 1.3em; font-size: 1rem; justify-content: center; }
+  .other { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; font-size: .97rem; font-weight: 550; }
+  .note { margin: .7em 0 0; color: var(--mute); font-size: .9rem; }
+  .practice { padding-top: 0; }
+  .hero-cta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 3vw, 46px); }
+  .hero-cta > div { display: flex; flex-direction: column; align-items: start; }
+  .hero-cta picture { width: 100%; }
+  .hero-cta img { width: 100%; aspect-ratio: 844 / 390; object-fit: cover; border-radius: 14px; }
+  .hero-cta h2 { font-size: clamp(1.35rem, 2vw, 1.65rem); margin-top: .75em; line-height: 1.2; }
+  .hero-cta p, .benefits p { font-size: 1rem; color: var(--mute); margin: .6em 0 1.35em; }
+  .hero-cta a { margin-top: auto; }
+  .final:last-of-type { margin-top: clamp(40px, 4vw, 56px); padding-block: 0; }
+  .final-price {
+    display: grid; grid-template-columns: 2fr 3fr; gap: 28px;
+    background: var(--asphalt-2); border: 1px solid var(--edge-2);
+    border-radius: 20px; padding: clamp(24px, 3vw, 40px);
   }
-  .hero-copy h1 { font-size: clamp(2.05rem, 4.6vw, 4.1rem); margin: 0 auto .5em; max-width: 17ch; }
-  .hero-copy .lead { margin: 0 auto 1.9em; }
-  .hero-copy .lede { max-width: 46ch; }
-  .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0 0 .8em; }
-  .hero-note { color: var(--faint); font-size: .88rem; margin: 0; }
-  .hero.open .hero-copy {
-    opacity: 0; transform: translate(-50%, -22px); pointer-events: none; visibility: hidden;
-    transition: opacity .5s ease, transform .5s ease, visibility 0s linear .5s;
+  .final-price h2 { font-size: clamp(2rem, 3.2vw, 2.8rem); }
+  .price { color: var(--kerb); font-size: clamp(1.45rem, 2.15vw, 1.9rem); font-weight: 650; margin: .22em 0 0; line-height: 1.3; }
+  .benefits ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .benefits li { position: relative; padding-left: 1.65em; line-height: 1.45; }
+  .benefits li::before { content: ''; position: absolute; left: 2px; top: .36em; width: .38em; height: .7em; transform: rotate(45deg); border: solid var(--beam); border-width: 0 2px 2px 0; }
+  .benefits p { margin-block: 1.1em; font-size: .94rem; }
+  @media (max-width: 1199px) {
+    .trial { grid-template-columns: 1.2fr 1fr; gap: 28px; }
+    .starts { flex-wrap: wrap; gap: 6px 16px; }
+    .starts .btn { padding-inline: 1em; }
+    .lead { margin-block: .8em 1em; }
   }
-
-  /* HUD героя занимает те же места, что в игре: карточка сверху по центру,
-     полоса телеметрии внизу слева, зеркало (его рисует canvas) внизу справа. */
-  .hero-coach, .hero-tel {
-    position: absolute; z-index: 2; opacity: 0;
-    transition: opacity .45s ease, transform .45s ease;
+  @media (max-width: 790px) and (orientation: portrait), (max-width: 600px) and (min-height: 510px) {
+    .trial { grid-template-columns: 1fr; gap: 16px; padding-block: 20px 44px; max-width: 540px; }
+    .intro { display: contents; }
+    .heading { grid-row: 1; }
+    .mode { font-size: .9rem; margin-bottom: .45em; }
+    h1 { font-size: clamp(1.8rem, 8.6vw, 2.45rem); }
+    .crossing { border-radius: 16px; }
+    .starts { display: contents; }
+    .starts .btn { width: 100%; }
+    .actions { display: flex; flex-direction: column; }
+    .actions .note { margin: .55em 0 0; text-align: center; }
+    .other { order: 1; align-self: center; }
+    .lead { font-size: 1rem; margin: 0 0 1.1em; line-height: 1.4; }
   }
-  .hero-coach { transform: translate(-50%, -10px); }
-  .hero-tel { transform: translateY(10px); }
-  .hero.open .hero-coach { opacity: 1; transform: translate(-50%, 0); }
-  .hero.open .hero-tel { opacity: 1; transform: none; }
-
-  .hero-coach {
-    left: 50%; top: calc(58px + clamp(14px, 2.2vh, 26px)); width: min(100% - var(--gut) * 2, 620px);
-    background: var(--glass); border: 1px solid rgba(120,190,255,.30);
-    border-left: 4px solid rgba(120,190,255,.7); border-radius: 0 10px 10px 0;
-    padding: 10px 16px; font-size: .93rem; line-height: 1.45; color: #e2f2ff; text-align: left;
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  @media (max-height: 710px) and (orientation: portrait) {
+    .trial { gap: 12px; padding-top: 12px; }
+    .crossing { max-width: 51svh; justify-self: center; }
+    .lead { margin-bottom: 12px; font-size: .94rem; }
+    .starts .btn { padding-block: .7em; }
   }
-  .hero-coach b { font-weight: 650; }
-  .hero-coach b::after { content: '.'; margin-right: .32em; }
-  .hero-coach span[data-step-act] { color: #b9d6ee; }
-  .hero-wheel {
-    width: 15px; height: 15px; border: 2px solid var(--beam); border-radius: 50%;
-    display: inline-block; position: relative; vertical-align: -2px; margin-right: 8px;
-    transition: transform .3s ease;
-  }
-  .hero-wheel::before {
-    content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 7px;
-    background: var(--beam); transform: translate(-50%, -100%);
-  }
-
-  .hero-tel { left: var(--gut); bottom: clamp(22px, 3.5vh, 38px); display: flex; flex-wrap: wrap; gap: 8px; }
-  .hero-tel > div {
-    background: var(--glass); border: 1px solid var(--edge); border-radius: 8px;
-    padding: 6px 11px; display: flex; align-items: baseline; gap: 6px;
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  }
-  .hero-tel .tel-v { font-size: .95rem; color: #fff; }
-  .hero-tel .tel-w { font-size: .84rem; font-weight: 550; }
-  .hero-tel .tel-u { color: var(--faint); font-size: .78rem; }
-
-  .hero-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.06); z-index: 3; }
-  .hero-prog i { display: block; height: 100%; background: var(--beam); transform-origin: 0 50%; transform: scaleX(0); }
-
-  /* Низкое окно ноутбука: заголовок и лид ужимаются, иначе кнопка уходит за край. */
-  @media (min-width: 900px) and (max-height: 780px) {
-    .hero-copy { top: clamp(40px, 7vh, 78px); }
-    .hero-copy h1 { font-size: clamp(1.9rem, 3.5vw, 2.9rem); }
-    .hero-copy .lead { font-size: 1.02rem; margin-bottom: 1.4em; }
-    .btn.lg { font-size: 1rem; padding: .82em 1.7em; }
-  }
-
-  @media (max-width: 600px) {
-    .hero-cta { gap: 10px; }
-    .hero-cta .btn { width: min(100%, 270px); justify-content: center; padding: .8em 1em; }
-    .hero-copy .lead { margin-bottom: 1.2em; }
-  }
-  @media (max-width: 899px) {
-    .hero-copy { top: clamp(40px, 7vh, 88px); }
-    .hero-copy h1 { max-width: 14ch; }
-    .hero-coach { top: calc(58px + 12px); font-size: .87rem; padding: 9px 13px; }
-    .hero-tel { left: var(--gut); right: var(--gut); bottom: clamp(14px, 2.4vh, 26px); gap: 6px; }
-    .hero-tel > div { flex: 1 1 0; }
-    .hero-tel > div:nth-child(n+3) { display: none; }
-  }
-
-  @media (max-height: 580px) {
-    .hero-copy { top: 16px; }
-    .hero-copy h1 { font-size: 1.65rem; max-width: none; margin-bottom: .35em; }
-    .hero-copy .lead { max-width: 62ch; font-size: .96rem; line-height: 1.35; margin-bottom: 1em; }
-    .hero-cta { margin-bottom: .65em; }
-    .hero-cta .btn { width: auto; font-size: 1rem; padding: .7em 1.2em; }
-  }
-
-  /* Сцены: заголовок у той же левой оси, что и всё остальное; текст, затем
-     доказательство кадром. Никаких въездов по скроллу — движение только в герое. */
-  .scene h2 { max-width: 20ch; }
-  .scene-body { margin-top: clamp(20px, 2.6vw, 32px); color: var(--mute); }
-
-  @media (min-width: 1000px) {
-    .scene .wrap {
-      display: grid;
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      column-gap: clamp(36px, 5vw, 84px);
-      align-items: start;
+  @media (max-width: 960px), (max-height: 510px) and (orientation: landscape) {
+    .hero-cta { grid-template-columns: 1fr; gap: 32px; max-width: 760px; margin-inline: auto; }
+    .hero-cta picture img { aspect-ratio: auto; }
+    .hero-cta > div:last-child { grid-row: 1; }
+    @media (min-width: 680px) {
+      .hero-cta > div { display: grid; grid-template-columns: 1fr auto; column-gap: 24px; }
+      .hero-cta > div > :first-child { grid-column: 1 / -1; }
+      .hero-cta p { grid-column: 1; margin-bottom: 0; }
+      .hero-cta a { grid-column: 2; grid-row: 2 / 4; align-self: center; margin-top: 16px; }
     }
-    .scene h2 { grid-column: 1; }
-    .scene .scene-body { grid-column: 2; margin-top: .35em; }
-    /* Правая колонка — ОДИН элемент сетки. Списком по отдельности они попадали в
-       следующий ряд, который начинается под нижним краем трёхстрочного заголовка,
-       и между текстом и списком зияло 200 px пустоты. */
-    .scene .scene-col { grid-column: 2; }
-    .scene .feats,
-    .scene .cols,
-    .scene .who-card,
-    .scene .shot { grid-column: 1 / -1; }
   }
-
-  /* Разбивка уровней: слева номера, справа что именно там отрабатывают. */
-  .groups { margin: clamp(24px, 3vw, 38px) 0 0; }
-  .groups > div {
-    display: grid; grid-template-columns: 6.5ch 1fr; column-gap: clamp(16px, 2vw, 28px);
-    padding: 17px 0; border-top: 1px solid var(--edge);
+  @media (max-width: 760px) {
+    .final-price { grid-template-columns: 1fr; gap: 21px; padding: 22px 19px; }
+    .benefits { font-size: 1rem; }
+    .benefits .btn { width: 100%; justify-content: center; }
   }
-  .groups > div:last-child { border-bottom: 1px solid var(--edge); }
-  .groups dt { font-size: 1.06rem; font-weight: 700; color: var(--kerb); letter-spacing: -.02em; }
-  .groups dd { margin: 0; color: var(--mute); font-size: .96rem; }
-  /* На телефоне колонка номеров съедает треть строки — ставим номер над описанием. */
-  @media (max-width: 560px) {
-    .groups > div { grid-template-columns: 1fr; row-gap: 5px; }
+  @media (max-height: 510px) and (orientation: landscape) {
+    :global(header.site) { position: static; }
+    .hero-cta { max-width: min(760px, 210svh); }
+    .trial { grid-template-columns: 1fr 1fr; padding: 8px 14px 40px; gap: 16px; }
+    .crossing { max-width: calc((100svh - 76px) * 1.5); justify-self: center; border-radius: 12px; }
+    h1 { font-size: clamp(1.28rem, 3.6vw, 2rem); }
+    .mode { font-size: .8rem; margin-bottom: 4px; }
+    .lead { font-size: .91rem; line-height: 1.32; margin: 8px 0 12px; }
+    .starts { gap: 0 12px; }
+    .note { font-size: .79rem; margin-top: 0; }
+    .other { font-size: .85rem; min-height: 36px; }
+    .starts .btn { font-size: .92rem; padding: .62em 1em; min-height: 42px; }
   }
-
-  /* Возможности: короткие карточки в три колонки, на телефоне — в одну. */
-  .feats {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-    gap: clamp(20px, 2.4vw, 30px) clamp(22px, 3vw, 44px);
-    margin: clamp(26px, 3.2vw, 44px) 0 0;
+  @media (max-height: 320px) and (orientation: landscape), (max-height: 540px) and (orientation: portrait) {
+    :global(header.site .wrap) { height: 46px; }
+    .trial { padding-top: 6px; row-gap: 6px; }
+    .lead { margin-block: 0 6px; }
+    .actions .note { line-height: 1.3; margin-top: 0; }
   }
-  .feats > div { border-top: 1px solid var(--edge); padding-top: 15px; }
-  .feats h3 { font-size: 1.04rem; font-weight: 700; margin-bottom: 8px; }
-  .feats p { margin: 0; color: var(--mute); font-size: .94rem; }
-
-  /* Три ситуации и подпись автора — та же сетка, что у остальных сцен: заголовок слева,
-     доказательство во всю ширину. `.cols` и карточка идут отдельными элементами сетки, иначе
-     на телефоне подпись «все три — мои» встаёт ПЕРЕД тремя ситуациями, к которым отсылает. */
-  .who-card { margin: clamp(22px, 2.8vw, 34px) 0 0; max-width: 62ch; }
-
-  .scene-card { margin-top: clamp(20px, 2.4vw, 30px); max-width: 60ch; }
-  .scene-card.wide { max-width: 68ch; }
-  .scene-card p { color: var(--mute); }
-
-  .pen { list-style: none; padding: 0; margin: clamp(22px, 2.6vw, 32px) 0 0; max-width: 60ch; }
-  .pen li {
-    display: grid; grid-template-columns: 2.2ch 1fr; column-gap: 18px;
-    align-items: baseline; padding: 14px 0; border-top: 1px solid var(--edge);
-  }
-  .pen li:last-child { border-bottom: 1px solid var(--edge); }
-  .pen-n { font-size: 1.5rem; color: var(--stop); letter-spacing: -.03em; }
-  .pen-w { color: var(--mute); font-size: .98rem; }
-
-  .shot { margin: clamp(34px, 4.6vw, 60px) 0 0; }
-  .shot img,
-  .shot video { border-radius: 14px; border: 1px solid var(--edge); background: var(--asphalt-2); }
-  .shot video { display: block; width: 100%; height: auto; }
-  .shot figcaption { margin-top: 12px; color: var(--faint); font-size: .87rem; max-width: 62ch; }
-
-  .final { text-align: center; padding-bottom: clamp(20px, 4vw, 48px); }
-  .final h2 { max-width: 22ch; margin: 0 auto .5em; }
-  .final .lead { max-width: 46ch; margin: 0 auto 2em; }
-  /* Подпись автора внутри центрированной финальной секции читается как текст, а не как
-     лозунг, поэтому выравнивание возвращается по левому краю. */
-  .final-why { max-width: 62ch; margin: clamp(30px, 4vw, 46px) auto 0; text-align: left; }
-  .final-why h3 { margin-bottom: .5em; }
-  .final-why p { color: var(--mute); margin: 0; }
-
-  .final-alt { margin-top: 22px; color: var(--faint); font-size: .92rem; }
-
-  /* Блок стоит последним в файле намеренно: правила для телефона (max-width:899px) задают
-     `.hero-coach { top: … }` ниже по каскаду, и при той же специфичности победило бы то,
-     что написано позже. Со «уменьшить движение» сцена не едет, поэтому копия и не уезжает:
-     `paint` ставит open=1 сразу, и `.hero.open` прятал H1, лид и кнопку — на первом экране
-     оставались только стоящая машина и карточка «Готово». Карточка при этом переезжает вниз,
-     к телеметрии, иначе ложится прямо на заголовок. */
-  @media (prefers-reduced-motion: reduce) {
-    .hero.open .hero-copy {
-      opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%);
-    }
-    /* Затемнение остаётся вместе с копией: `.hero.open` гасит его, и лид с подписью легли
-       прямо на машины и на линию траектории — геометрически ничего не перекрывалось, а
-       читать было нельзя. Границы градиента `park.js` считает по реальному низу копии. */
-    .hero.open .hero-scrim { opacity: 1; }
-    .hero-coach { top: auto; bottom: calc(clamp(22px, 3.5vh, 38px) + 56px); }
+  @media (max-height: 320px) and (max-width: 730px) and (orientation: landscape) {
+    .trial { grid-template-columns: 46% 1fr; grid-template-areas: "road heading" "road lead" "road play" "other note"; row-gap: 0; }
+    .intro, .actions, .starts { display: contents; }
+    .crossing { grid-area: road; }
+    .heading { grid-area: heading; }
+    h1 { font-size: 3.4vw; }
+    .heading h1 br { display: none; }
+    .lead { grid-area: lead; margin-block: 4px 8px; }
+    .starts .btn { grid-area: play; justify-self: start; }
+    .other { grid-area: other; justify-self: center; }
+    .actions .note { grid-area: note; }
   }
 </style>
-
-<script>
-  import { mount } from '../scripts/park.js';
-  const hero = document.getElementById('hero');
-  if (hero) mount(hero);
-
-  /* Ролики грузятся, только когда доезжаешь до них, и останавливаются за экраном:
-     preload="none" плюс IntersectionObserver — страница открывается без их веса. */
-  const clips = document.querySelectorAll('video.clip');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (clips.length && !still && 'IntersectionObserver' in window) {
-    const io = new IntersectionObserver((rows) => {
-      for (const r of rows) {
-        const v = r.target;
-        if (!r.isIntersecting) { v.pause(); continue; }
-        /* preload включаем ЗДЕСЬ: выставленный заранее, он тянет оба ролика при
-           открытии страницы и preload="none" в разметке уже ничего не значит */
-        if (v.preload !== 'auto') v.preload = 'auto';
-        v.play().catch(() => {});
-      }
-    }, { rootMargin: '120px 0px', threshold: 0.25 });
-    for (const v of clips) io.observe(v);
-  }
-</script>
