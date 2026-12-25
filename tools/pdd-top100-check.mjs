@@ -114,8 +114,8 @@ try{
     const scene=pdd.lesson.scene;
     const sedan=level.actors.find(o=>o.kind==='car'&&o.u>0);
     if(sedan?.blink!=='L'||sedan.v<TRAM_HW)throw Error('12/15, положение легковой и левый указатель');
-    if(!level.rend.some(o=>o.kind==='sign'&&o.pic==='main')||level.rend.some(o=>o.pic==='yield')||
-        !level.rend.some(o=>o.model==='priority')||!level.rend.some(o=>o.model==='blinker')||scene.main!=='right')throw Error('12/15, знаки приоритета');
+    if(!level.rend.some(o=>o.kind==='sign'&&o.pic==='main'&&o.yaw===PI&&o.plate)||
+        level.rend.filter(o=>o.pic==='yield').length!==2||!level.rend.some(o=>o.model==='blinker')||scene.main!=='right')throw Error('12/15, знаки приоритета');
     if($('pddChoices').childElementCount)throw Error('12/15, повторный выбор');
     let stopped=false,turned=false;
     for(let i=0;i<1200&&!paused;i++){

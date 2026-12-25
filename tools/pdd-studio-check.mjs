@@ -261,7 +261,11 @@ try{
     await el('exit').click();
     const main=await start('Я на главной, грузовик справа. Еду прямо');
     assert.equal(await main.evaluate(()=>level.city.crossing.yield),false);
-    assert.deepEqual(await main.evaluate(()=>level.obs.filter(o=>o.kind==='sign').map(o=>o.pic).sort()),['main','yield']);
+    await check('Стойки по подъездам (@app-pdd-studio-approach-signs)',async()=>{
+      const signs=await main.evaluate(()=>level.obs.filter(o=>o.kind==='sign').map(o=>[o.pic,o.u,o.v]));
+      assert.deepEqual(signs.map(s=>s[0]).sort(),['main','main','yield','yield']);
+      assert.deepEqual(signs.slice(0,2),[['main',4.15,-10],['yield',5.8,4.15]]);
+    });
     const rest=await main.evaluate(()=>{
       const start=bodyPos().v;
       for(let i=0;i<240;i++){

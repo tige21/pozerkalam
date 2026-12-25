@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {checkRails,checkSigns} from './pdd-intersection.mjs';
 import {listen} from './pdd-studio.mjs';
 
 export function installDecisionDriver(){
@@ -64,6 +65,25 @@ const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 try{
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.evaluate(()=>doAct('menu:pdd'));
+  await checkRails(page,{'3/15':'across','27/13':'across','34/13':'branch','6/13':'branch','13/13':'branch','8/8':'straight'});
+  await page.evaluate(()=>{
+    for(const id of ['b18q14','dropRail']){
+      pddGo(id);
+      doAct('pdd:select:'+pddCurrent().answer);
+      doAct('pdd:wheel');
+      if(level.dec.some(d=>d.fill===RAIL_COL)||level.city.trams.length||
+        level.rend.some(o=>o.kind==='pddRail')!==(id==='dropRail'))throw Error(id+' · подмена путей');
+    }
+  });
+  console.log('✓ Оси и ответвления трамвайных путей (@app-pdd-route-rail-layout)');
+  await checkSigns(page,{
+    '3/15':['MY-M',[0,3],3.3,6.5],'25/15':['MMYY',[0,1]],'28/15':['MMYY',[0,1],9.9],
+    '1/5':['YM-M'],'38/13':['MYYM',[0,3]],'18/13':['YMMY',[1,2]],'5/11':['PYPY'],
+    '18/14':['....'],main:['MYMY'],stop:['SMYM'],car:['....']
+  });
+  console.log('✓ Приоритет на каждом подъезде (@app-pdd-route-approach-signs)');
+  await page.reload();
   await page.evaluate(installDecisionDriver);
   const assessment=await page.evaluate(()=>{
     doAct('menu:pdd');
@@ -171,6 +191,16 @@ async function checkDrives(page){
         }
         if(signal){
           const delayed=run(q,{wait:5}),fixed=run(q,{mode:'pedal',second:true}),later=run(q,{second:true,wait:5});
+          if(id==='27/13'){
+            for(const drive of [good,delayed,later]){
+              const [u,v]=drive.poses.at(-1);
+              if(u<12||Math.abs(v+4.85)>0.15)errors.push('Финиш вне правой полосы '+drive.summary);
+              // Скошенная кромка асфальта соединяет точки (3.3, −8.1) и (8.1, −6.5).
+              const onKerb=drive.poses.some(p=>carHullPts(...p).some(({u,v})=>
+                u>3.3&&v< -6.5&&u-3*v>27.6));
+              if(onKerb)errors.push('Заезд на бордюр '+drive.summary);
+            }
+          }
           if(!delayed.ok||!fixed.ok||!fixed.stopped||!later.ok)
             errors.push('Смена сигнала '+[delayed,fixed,later].map(r=>r.summary).join(' / '));
         }else if(equipment){

@@ -66,7 +66,98 @@ async function readable(page,selector,action){
   await page.setViewportSize({width:568,height:320});
 }
 
+async function intersection(){
+  const failures=[];
+  const paid=await listen(0,false,true);
+  try{
+    await page.goto('http://127.0.0.1:'+paid.address().port);
+    await page.evaluate(()=>doAct('menu:pdd'));
+    for(const [width,height] of [sizes[0],sizes[3]]){
+      await page.setViewportSize({width,height});
+      for(const id of ['b11q15','b12q15','b3q15','b34q13']){
+        const results=await page.evaluate(id=>{
+          const draw=drawDecals,emit=emitObstacle;
+          let omit='';
+          drawDecals=limit=>{
+            const dec=level.dec;
+            try{
+              if(omit==='rails')level.dec=dec.filter(d=>d.fill!==RAIL_COL);
+              draw(limit);
+            }finally{level.dec=dec;}
+          };
+          emitObstacle=(o,...args)=>{
+            if(omit==='plate'&&o.plate&&o.yaw===PI)return emit({...o,plate:null},...args);
+            if(omit==='sign'&&o.pic==='main'&&o.yaw===PI||omit==='controller'&&o.model==='controller'||omit==='tram'&&o.kind==='tram'||
+               omit==='left'&&o.kind==='tram'&&o.u<0||omit==='right'&&o.kind==='tram'&&o.u>0)return;
+            emit(o,...args);
+          };
+          function frame(card){
+            if(card)pddGo(id);
+            else render(0);
+            const c=card?ovCard.querySelector('.series canvas'):canvas;
+            const r=c.getBoundingClientRect(),v=document.createElement('canvas'),g=v.getContext('2d');
+            v.width=Math.round(r.width);v.height=Math.round(r.height);
+            const scale=Math.max(v.width/c.width,v.height/c.height);
+            g.drawImage(c,(v.width-c.width*scale)/2,(v.height-c.height*scale)/2,c.width*scale,c.height*scale);
+            return {data:g.getImageData(0,0,v.width,v.height).data,w:v.width,h:v.height};
+          }
+          function inspect(mode){
+            omit='';
+            const card=mode==='card',base=frame(card);
+            const diff=key=>{
+              omit=key;
+              const {w,h,data}=frame(card),xs=new Set(),ys=new Set();
+              for(let i=0;i<data.length;i+=4){
+                if(Math.abs(data[i]-base.data[i])+Math.abs(data[i+1]-base.data[i+1])+Math.abs(data[i+2]-base.data[i+2])<65)continue;
+                const x=i/4%w,y=Math.floor(i/4/w);
+                if(y>h*0.8)continue;
+                xs.add(x);ys.add(y);
+              }
+              return [xs.size,ys.size,...[0.29,0.5,0.71].map(mid=>[...xs].filter(x=>Math.abs(x/w-mid)<0.07).length)];
+            };
+            const keys=id==='b3q15'?['left','right']:id==='b34q13'?['controller','tram']:['rails','sign',...(id==='b12q15'?['plate']:[])];
+            const result=Object.fromEntries(keys.map(key=>[key,diff(key)]));
+            omit='';
+            return {mode,...result};
+          }
+          try{
+            const results=[inspect('card')];
+            if(id==='b3q15'||id==='b34q13')return results;
+            doAct('pdd:select:'+pddCurrent().answer);
+            doAct('pdd:wheel');
+            pdd.zoom?.finish();
+            qApply(0);
+            results.push(inspect('cabin'));
+            qApply(6);
+            results.push(inspect('low'));
+            input.fwd=true;
+            for(let i=0;i<150;i++)simTick(1/60);
+            results.push(inspect('approach'));
+            qApply(0);
+            return results;
+          }finally{drawDecals=draw;emitObstacle=emit;}
+        },id);
+        for(const row of results){
+          console.log('INFO',id,width,row.mode,JSON.stringify(row));
+          const {rails,sign,plate,left,right,controller,tram}=row;
+          if(rails&&(rails[0]<width*0.13||rails.slice(2).some(n=>n<3))||sign&&sign[0]<7||
+             plate&&(plate[0]<9||plate[1]<8)||left&&(left[0]<14||right[0]<14)||
+             controller&&(controller[0]<4||controller[1]<22||tram[0]<25||tram[1]<25)){
+            const path='build/pdd-frame-'+id+'-'+width+'.png';
+            await page.screenshot({path});
+            failures.push('ERROR '+id+' · нужны видимые пути и ориентиры · '+JSON.stringify(row)+' · '+path);
+          }
+        }
+      }
+    }
+    assert.deepEqual(failures,[]);
+    console.log('✓ Ориентиры до ответа и за рулём (@app-pdd-frame-intersection)');
+  }finally{paid.close();}
+}
+
 try{
+  await intersection();
+  await page.setViewportSize({width:844,height:390});
   await page.goto(url);
   await tap('menu:pdd');
   await tap('pdd:skip');
