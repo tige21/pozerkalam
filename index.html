@@ -7724,7 +7724,7 @@ const LEVELS = [
                 {label:'здесь начни поворот'}),
     walls:[mline([{u:-1.8,v:-2},{u:-1.8,v:14}],'rgba(250,204,21,.5)',{dash:[6,10]}),
            mline([{u:1.8,v:-2},{u:1.8,v:14}],'rgba(250,204,21,.5)',{dash:[6,10],
-             label:'держи стены одинаковыми в зеркалах'})]
+             label:EXIT_WALL_TIP})]
   }; },
   phases:[
     {when:s=>s.v>-4.6&&s.gear<0,
@@ -9366,6 +9366,7 @@ function anLevel(i){
 }
 const DRIVE_LEVEL=6;
 const REVERSE_LEVEL=9;
+const EXIT_WALL_TIP='держи стены одинаковыми в зеркалах';
 const BAY_LEVEL=1;
 const GARAGE_LEVEL=8;
 const PARALLEL_LEVEL=0;
@@ -9427,6 +9428,7 @@ function noviceTick(){
   if(game.noviceSteps.has('turn') && Math.abs(car.steer)<rad(1) && Math.abs(turnAngle())<=level.goal.tol)
     noviceStep('straight');
   if(car.sel===(game.li===BAY_LEVEL?'R':'D') && game.noviceSteps.has('at_turn')) noviceStep('shift');
+  if(game.li===REVERSE_LEVEL && driveGuide==='stop' && !car.vel) noviceStep('zone_wait');
   if(driveGuide==='held' || ((input.back || game.brakeHold) && goalPoseOk())) noviceStep('brake');
 }
 let anMoved=false;
@@ -9500,8 +9502,11 @@ window.adsPause=function(on){ paused = !!on || document.body.classList.contains(
     else if(w.parent!==w) w.parent.postMessage({handler:'VKWebAppInit', params, type:'vk-connect', connectVersion:'2.15.0'}, '*');
   }catch(e){}
 })();
+function phoneLessonTips(){
+  return firstPhoneLesson() || (MOB && game.li===REVERSE_LEVEL && !!driveGuide);
+}
 function explainLessonInput(key){
-  if(!firstPhoneLesson() || driveGuide==='retry') return;
+  if(!phoneLessonTips() || driveGuide==='retry') return;
   selWarnT=0;
   const meaning={
     R:'R едет назад.', N:'N включает нейтраль.', P:'P для стоянки.', D:'D включена.',
@@ -9516,6 +9521,13 @@ function explainLessonInput(key){
     if(key!=='back') message=meaning+' Нажми ТОРМОЗ';
   }else if(game.waitDrive){
     if(key!=='fwd') message=meaning+' Нажми ГАЗ';
+  }else if(game.li===REVERSE_LEVEL){
+    if(driveGuide==='ready' && key==='D') message='D вперёд. Нажми R';
+    else if(driveGuide==='ready' && key==='fwd') message='Без газа. Нажми R';
+    else if(driveGuide==='shift' && key==='R' && !input.back) message='R назад. Нажми D';
+    else if(driveGuide==='turn' && key==='right') message='▶ вправо. Держи ◀ влево';
+    else if(driveGuide==='center' && (key==='left' || key==='right')) message='Руль прямо. Держи 0';
+    else if(key==='fwd' && car.vel && !input.back) message=car.sel+' включена. Едем без газа';
   }else if(driveGuide==='ready'){
     if(opt.brakeStart && !input.back){
       if(key!=='back') message=key==='D'?'Для выхода из P сначала зажми ТОРМОЗ':meaning+' Держи ТОРМОЗ';
@@ -16540,6 +16552,10 @@ function updateHUD(){
 let tut=null;
 let driveGuide='', driveIntro=false;
 function bayMarks(active){
+  if(level.def===LEVELS[REVERSE_LEVEL]){
+    level.marks.walls[1].label=active?'':EXIT_WALL_TIP;
+    return;
+  }
   if(level.def===LEVELS[PARALLEL_LEVEL]){
     const m=parallelMarks(1,active);
     for(const name of ['stop','ghost']) Object.assign(level.marks[name],m[name]);
@@ -16582,7 +16598,7 @@ function rollingCenter(){
 }
 function pauseLesson(){
   if(!driveGuide) return;
-  if(firstPhoneLesson()) selWarnT=0;
+  if(phoneLessonTips()) selWarnT=0;
   const atLock=(driveGuide==='turn' && car.steer<=-CAR.maxSteer) || (driveGuide==='right' && car.steer>=CAR.maxSteer);
   const straight=driveGuide==='center' && !car.steer && game.li!==REVERSE_LEVEL;
   if(atLock || straight || rollingCenter() || ['roll','brake','arc','bend','slide','approach','stop','return'].includes(driveGuide)) game.waitDrive=true;
@@ -16677,7 +16693,7 @@ const DRIVE_CUES={right:'[data-hold="right"]',straight:'[data-hold="center"]',re
 function steeringStep(stage){ return ['turn','right','center','straight'].includes(stage); }
 function setDriveGuide(stage){
   if(driveGuide===stage) return;
-  if(firstPhoneLesson()) selWarnT=0;
+  if(phoneLessonTips()) selWarnT=0;
   driveGuide=stage;
   if(stage==='retry') noviceHelp('offer');
   document.body.classList.toggle('drive-lesson',!!stage);
@@ -16697,14 +16713,15 @@ function driveCue(stage){
 }
 function driveCoach(){
   driveCue(driveGuide);
-  if(game.parked && firstPhoneLesson() && selWarnT>0) return coachCard('ok','',selWarn,null,{finish:true});
+  const tips=phoneLessonTips();
+  if(game.parked && tips && selWarnT>0) return coachCard('ok','',selWarn,null,{finish:true});
   if(game.parked) return coachCard('ok','',(game.li===REVERSE_LEVEL?'Выехал!':game.li===GARAGE_LEVEL?'В гараже!':'В кармане!')+(MOB?'':' Нажми Y'),null,{finish:true});
-  if(firstPhoneLesson() && steeringStep(driveGuide) && car.vel){
+  if(tips && steeringStep(driveGuide) && car.vel){
     driveCue('');
     return coachCard('act','','Останавливаемся');
   }
-  if(firstPhoneLesson() && selWarnT>0) return coachCard(driveGuide==='stop'?'stop':'act','',selWarn);
-  if(input.back && ['roll','arc','approach','shift','correct','return','bend','slide','forward'].includes(driveGuide))
+  const warning=tips && selWarnT>0;
+  if(!warning && input.back && ['roll','arc','approach','shift','correct','return','bend','slide','forward'].includes(driveGuide))
     return coachCard('gear','',firstPhoneLesson()?'Тормоз держит машину. Отпусти тормоз':'Отпусти тормоз');
   const garage=game.li===GARAGE_LEVEL, wait=MOB?'Я торможу. Жди команды R':'Я торможу. Жди команды';
   const prompt={
@@ -16717,7 +16734,7 @@ function driveCoach(){
     brake:wait,
     line:wait,
     align:'Останавливаемся',
-    roll:garage?'Едь до голубой линии':game.li===BAY_LEVEL?'Проедь мимо кармана':game.li===REVERSE_LEVEL?(turnDistance()<2?'Скоро влево':'Назад прямо без газа'):'У кармана я остановлю машину',
+    roll:garage?'Едь до голубой линии':game.li===BAY_LEVEL?'Проедь мимо кармана':'У кармана я остановлю машину',
     turn:MOB?'Держи ◀ влево до упора':'Держи стрелку влево до упора',
     arc:input.left?'Отпусти стрелку':reverseBay() && turnAngle()<rad(15)?'Скоро руль прямо':'Машина поворачивает',
     center:MOB?'Держи 0, чтобы выпрямить руль':'Держи X, чтобы выпрямить руль',
@@ -16726,7 +16743,15 @@ function driveCoach(){
     held:'Останавливаемся',
     retry:game.hits?'Касание':MOB?'Тормози раньше':canRestore()?'Не успел затормозить. Попробуй с последнего шага':'Не успел затормозить. Нажми R для повтора'
   };
-  if(game.li===PARALLEL_LEVEL){
+  if(game.li===REVERSE_LEVEL){
+    if(driveGuide==='roll'){
+      const d=turnDistance();
+      prompt.roll=d>10?'Едем назад без газа':d>2?'Сравни стены в зеркалах':'Остановлю у поворота';
+    }
+    prompt.arc=input.left?(MOB?'Отпусти ◀':'Отпусти стрелку'):'Поворачиваем. Я остановлю машину';
+    prompt.approach='Остановлю в зелёной зоне';
+    prompt.stop=MOB?'В зоне. Нажми ТОРМОЗ':'В зоне. Нажми пробел';
+  }else if(game.li===PARALLEL_LEVEL){
     prompt.roll=level.marks.ghost.v-bodyPos().v<1.6 ? wait : 'Я остановлю у линии';
     prompt.right=MOB?'Держи ▶ вправо до упора':'Держи стрелку вправо до упора';
     prompt.bend=input.right?'Отпусти стрелку':'Остановлю на 45°';
@@ -16746,7 +16771,7 @@ function driveCoach(){
   }
   const offer=driveGuide==='ready' && game.lesson.mode==='slow';
   if(offer) prompt.ready='Нажми '+(MOB?'D':'Enter')+' · с замедлением';
-  coachCard(driveGuide==='stop'?'stop':'act','',prompt[driveGuide],null,
+  coachCard(driveGuide==='stop'?'stop':'act','',warning?selWarn:prompt[driveGuide],null,
     {skip:driveGuide==='ready' && (!intro || game.lesson.entry==='optin'),offer,retry:driveGuide==='retry',restore:driveGuide==='retry' && canRestore()});
   if(MOB && steeringStep(driveGuide)){
     const lock=Math.abs(car.steer)/CAR.maxSteer;
@@ -16827,6 +16852,9 @@ function bayEntryOk(){
     Math.abs(angNorm(car.th-level.start.th))<rad(1) && !game.hits &&
     Math.min(lastClear.front,lastClear.rear,lastClear.left,lastClear.right)>0;
 }
+function stopInZone(){
+  return game.li===GARAGE_LEVEL || game.li===REVERSE_LEVEL;
+}
 function parallelSpeed(speed,braking){
   const radius=CAR.wheelbase/Math.tan(CAR.maxSteer);
   const angle=turnAngle();
@@ -16866,7 +16894,7 @@ function driveStep(dt){
   input.center=center && (driveGuide==='center' || driveGuide==='straight') && (!speed || rollingCenter());
   input.back=back || speed>cap || (parallel?cap===0:
     ['line','turn','shift','correct','align','held','retry'].includes(driveGuide) ||
-    (driveGuide==='center' && !rollingCenter()) || (game.li===GARAGE_LEVEL && driveGuide==='stop'));
+    (driveGuide==='center' && !rollingCenter()) || (driveGuide==='stop' && stopInZone()));
   const hits=game.hits;
   try{ stepCar(dt); }
   finally{ Object.assign(input,{fwd,back,left,right,center}); }
@@ -16920,9 +16948,9 @@ function baySpeed(speed,braking){
   if(driveGuide==='center' && (!speed || movingCenter) && !car.steer) setDriveGuide(game.li===REVERSE_LEVEL?'shift':'approach');
   if(driveGuide==='approach'){
     const c=bodyPos(),g=level.goal;
-    const f=garage && fuv(g.th);
-    const centered=!garage || (c.u-g.u)*f.u+(c.v-g.v)*f.v<=braking+0.03;
-    if((centered || input.back) && goalPoseOk()) setDriveGuide('stop');
+    const f=stopInZone() && fuv(g.th);
+    const remaining=f ? ((c.u-g.u)*f.u+(c.v-g.v)*f.v)*(garage?1:-1) : 0;
+    if((remaining<=braking+0.03 || input.back) && goalPoseOk()) setDriveGuide('stop');
     else if(game.li!==DRIVE_LEVEL){
       cap=lessonSpeed(Math.hypot(c.u-g.u,c.v-g.v)-(g.l-CAR.length)/2);
       if((car.sel==='R'?lastClear.rear:lastClear.front)<braking+0.12) setDriveGuide('retry');
@@ -16931,7 +16959,7 @@ function baySpeed(speed,braking){
   if(driveGuide==='stop'){
     if(input.back) setDriveGuide('held');
     else if((car.sel==='R'?lastClear.rear:lastClear.front)<0.09 || !goalPoseOk()) setDriveGuide('retry');
-    cap=garage?0:0.15;
+    cap=stopInZone()?0:0.15;
   }
   return cap;
 }
@@ -16948,7 +16976,7 @@ function releaseInput(action){
   if(action==='back' && firstPhoneLesson() && driveGuide==='ready' && opt.brakeStart) selWarnT=0;
 }
 function holdInput(action){
-  if(firstPhoneLesson()) explainLessonInput(action);
+  explainLessonInput(action);
   if(pdd){ if(!pdd.preview && (action==='fwd' || action==='back')) input[action]=true; return; }
   if(game.waitDrive){
     if((game.li===GARAGE_LEVEL || game.li===PARALLEL_LEVEL) && driveGuide && car.vel) return;

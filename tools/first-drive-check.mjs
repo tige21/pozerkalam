@@ -1352,7 +1352,14 @@ async function driveMatrix(p,n){
         hold('center',1.1);
         if(n===10){wait('shift');go(delay);pressKey('Enter')}
         wait('stop');
-        go(.35);
+        if(n===10){
+          go(1);
+          const pos=bodyPos();
+          if(car.vel || !goalPoseOk() || Math.abs(pos.u-level.goal.u)>.1) throw Error('жду в середине зоны');
+          go(30);
+          finishLevel();
+          if(driveGuide!=='stop' || car.vel || !goalPoseOk() || bodyPos().u!==pos.u) throw Error('пропущен тормоз');
+        }else go(.35);
         if(game.parked || game.done) throw Error('автофиниш');
         hold('back',.1);go(1);
         if(!game.parked || game.done || game.hits) throw Error('финиш');
@@ -1365,10 +1372,19 @@ async function driveMatrix(p,n){
 await check('стены в обоих боковых зеркалах (@app-novice-walls)',async()=>{
   for(const w of [568,1280]){
     const p=await stoppedClock(w,9);
+    const labels=()=>p.evaluate(()=>level.marks.walls.map(m=>m.label).filter(Boolean));
+    const manual=await labels();
+    assert.match(manual.join(' '),/зеркал/i);
     await p.evaluate(()=>{beginLesson('guided','chain');selectGear('R');advance(1)});
     await checkWallMirrors(p);
     assert.match(await p.locator('#coach .cm').innerText(),/без газа/i);
     assert.doesNotMatch(await p.evaluate(()=>level.marks.exit.label),/корма|доворот/i);
+    await p.evaluate(()=>advance(6));
+    assert.match(await p.locator('#coach .cm').innerText(),/стены в зеркалах/i);
+    assert.deepEqual(await labels(),[]);
+    await p.evaluate(()=>leaveLesson(true));
+    assert.deepEqual(await labels(),manual);
+    await p.context().close();
   }
 });
 
@@ -1385,6 +1401,79 @@ await check('выезд без гонки со временем (@app-novice-arc
   await p.locator('#coach .cfin').tap();
   await p.locator(button('next')).tap();
   assert.equal(await p.evaluate(()=>game.li),1);
+});
+
+await check('выезд из тупика по командам на экране (@app-novice-exit)',async()=>{
+  for(const w of [568,844,1280]){
+    const p=await stoppedClock(w,9,returning);
+    const phone=w<1000;
+    const touch=phone && await touchControls(p);
+    const command=async(re,cue)=>{
+      if(phone) return visibleCommand(p,re,cue);
+      const {text,clipped}=await refresh(p,0);
+      assert.match(text,re);
+      assert.ok(!clipped,text);
+    };
+    const go=t=>p.evaluate(t=>advance(t),t);
+    const hold=async(action,key,t)=>{
+      if(phone) await touch('[data-hold='+action+']');
+      else await p.keyboard.down(key);
+      await go(t);
+      if(phone) await touch();
+      else await p.keyboard.up(key);
+    };
+    await p.evaluate(()=>{doAct('pause');doAct('guide');advance()});
+    await command(phone?/R.*назад/i:/Enter.*назад/i,'R');
+    if(phone){
+      await p.locator('[data-hold=fwd]').tap();
+      await go(.2);
+      await command(/газ.*нажми R/i,'R');
+      await p.locator(gear).tap();
+      await go(.2);
+      await command(/вперёд.*нажми R/i,'R');
+      assert.ok(await p.locator(skip).isVisible());
+      assert.ok(await p.evaluate(()=>car.sel==='P' && !car.vel));
+      await p.locator(reverse).tap();
+    }else await p.keyboard.press('Enter');
+    await go(1);
+    await command(/без газа/i);
+    await go(6);
+    await command(/зеркал/i);
+    await go(15);
+    await command(/влево.*до упора/i,'left');
+    if(phone){
+      await p.locator('[data-hold=right]').tap();
+      await go(.1);
+      await command(/вправо.*влево/i,'left');
+    }
+    await hold('left','ArrowLeft',1.8);
+    await go(12);
+    await command(phone?/держи 0/i:/держи X/i,'center');
+    await hold('center','x',1.4);
+    await go(.2);
+    await command(phone?/D.*вперёд/i:/Enter.*вперёд/i,'D');
+    if(phone){
+      await p.locator(reverse).tap();
+      await go(.2);
+      await command(/назад.*нажми D/i,'D');
+      await p.locator(gear).tap();
+    }else await p.keyboard.press('Enter');
+    await go(1);
+    await command(/остановлю.*зелён/i);
+    await go(40);
+    await command(phone?/зоне.*тормоз/i:/зоне.*пробел/i,'back');
+    await p.keyboard.press('y');
+    assert.ok(await p.evaluate(()=>!game.done && !game.parked && !game.hits && !car.vel && goalPoseOk()));
+    await p.evaluate(()=>{doAct('pause');doAct('resume');advance(1)});
+    await command(phone?/тормоз/i:/пробел/i,'back');
+    await hold('back','Space',.15);
+    await go(1);
+    await command(/выехал/i);
+    if(phone) await p.locator('#coach .cfin').tap();
+    else await p.keyboard.press('y');
+    assert.ok(await p.evaluate(()=>game.done && !game.hits && progPassed(level.def.name)));
+    await p.context().close();
+  }
 });
 
 await check('инструктор по выбору и потеря фокуса (@app-novice-choice)',async()=>{
@@ -1541,10 +1630,16 @@ await check('остановка, возврат, новое действие (@a
       holdInput('center');advance(1.3);input.center=false;
       if(n===10)pressKey('Enter');
       advance(20);
-      if(driveGuide!=='retry'||game.done||game.parked)return 'пропущен финиш '+driveGuide;
+      if(game.done||game.parked)return 'автозачёт';
+      if(n===10){
+        if(driveGuide!=='stop'||car.vel||!goalPoseOk())return 'пропущен финиш '+driveGuide;
+        doAct('pause');doAct('resume');advance(1);
+        if(!game.waitDrive||car.vel||game.parked||!goalPoseOk())return 'пауза в зоне';
+      }else if(driveGuide!=='retry')return 'пропущен финиш '+driveGuide;
       const t=game.t;
       holdInput('left');holdInput('center');holdInput('fwd');
-      $('coach').querySelector('[data-restore]')?.click();
+      if(n===10){doAct('pause');$('overlay').querySelector('[data-act=restore]').click()}
+      else $('coach').querySelector('[data-restore]')?.click();
       const restored=game.t===t && !game.hits && t>a && driveGuide==='center' && !car.vel &&
         !Object.values(input).some(Boolean) && !game.parked && !game.holdT;
       advance(2);
@@ -1663,13 +1758,22 @@ await check('метрики двух систем на маршруте (@an-nov
     pressKey('Enter');until('turn');
     holdInput('left');until('center');input.left=false;
     holdInput('center');until('shift');input.center=false;
-    pressKey('Enter');until('stop');holdInput('back');
+    pressKey('Enter');until('stop');
+    for(let i=0;i<120;i++)simTick(1/60);
+    doAct('pause');doAct('resume');
+    for(let i=0;i<120;i++)simTick(1/60);
+  });
+  const approach=['move','at_turn','turn','straight','shift','zone_wait'];
+  assert.deepEqual((await events(p,'novice_step')).map(e=>e.step),approach);
+  assert.equal((await events(p,'level_win')).length,1);
+  await p.evaluate(()=>{
+    holdInput('back');
     for(let i=0;i<80;i++)simTick(1/60);
     input.back=false;finishLevel();finishLevel();
   });
   assert.deepEqual((await events(p,'level_start')).map(e=>[e.li,e.lesson_mode,e.entry]),[[7,'guided','first'],[10,'guided','chain']]);
   const steps=await events(p,'novice_step');
-  assert.deepEqual(steps.map(e=>e.step),['move','at_turn','turn','straight','shift','brake','parked']);
+  assert.deepEqual(steps.map(e=>e.step),[...approach,'brake','parked']);
   assert.ok(steps.every(e=>e.li===10 && e.lesson_mode==='guided'));
   assert.deepEqual(await p.evaluate(()=>metrika.filter(e=>e.name==='novice_step').map(({kind,...e})=>e)),steps);
   assert.deepEqual((await events(p,'level_win')).map(e=>[e.li,e.guide_used,e.restored,e.demo_seen]),[[7,1,0,0],[10,1,0,0]]);

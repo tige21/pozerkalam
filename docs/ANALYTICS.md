@@ -551,10 +551,17 @@ CHDB_PYTHON=/path/to/venv/bin/python node tools/premium-funnel-check.mjs
 
 | Уровень | Порядок шагов при выполнении по подсказкам |
 |---|---|
-| № 2 | `move → at_turn → turn → straight → shift → brake → parked` |
+| № 2 с инструктором | `move → at_turn → turn → straight → shift → zone_wait → brake → parked` |
+| № 2 самостоятельно | `move → at_turn → turn → straight → shift → brake → parked` |
 | № 3 и 4 | `move → at_turn → shift → turn → straight → brake → parked` |
 | № 5 с инструктором | `move → at_turn → shift → turn → straight → brake → parked` |
 | № 5 самостоятельно | `move → parked` |
+
+На № 2 «Выезд из тупика» (`li=10`) инструктор останавливает машину в зелёной зоне.
+Шаг `zone_wait` появляется, когда машина уже стоит и ждёт нажатия тормоза.
+Если игрок нажал тормоз раньше, ожидания может не быть. Пауза не дублирует шаг.
+Шаг `brake` означает нажатие тормоза в зоне, `parked` открывает кнопку «Завершить».
+Зачёт считай по `level_win` после нажатия кнопки или клавиши Y.
 
 На № 4 `at_turn` означает остановку у линии, `shift` — включение R после неё.
 До выбора заднего хода доступна точка `turn`, перед выравниванием — `straight`.
