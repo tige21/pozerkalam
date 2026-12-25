@@ -36,7 +36,7 @@ for (const vp of [{width:1920,height:1080},{width:1440,height:900},{width:1440,h
   }));
   say(visible,`${vp.width}x${vp.height}: оба перехода доступны на первом экране`);
   const starts=await pg.locator('#pdd .starts a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
-  say(starts[0]==='/play/?mode=pdd'&&starts[1]==='/play/'&&await pg.locator('header.site a.btn').getAttribute('href')==='/play/', 'ссылки на оба режима');
+  say(starts[0]==='/play/'&&starts[1]==='/play/?mode=pdd'&&await pg.locator('header.site a.btn').getAttribute('href')==='/play/', 'ссылки на оба режима');
   say(await pg.locator('#pdd button, #pdd canvas, #pdd iframe, #pdd form').count()===0, 'задание открывается только в игре');
   say(await pg.locator('header.site a[href="#premium"]').isVisible(),'Премиум виден в шапке');
   say(await pg.locator('#pdd .starts .btn').innerText()==='Попробовать бесплатно','главная кнопка предлагает бесплатную пробу');
