@@ -15,9 +15,10 @@ const button=name=>page.locator('[data-act="'+name+'"]');
 const tap=name=>button(name).tap();
 const body=()=>page.locator('#overlay').innerText();
 const sizes=[[568,320],[667,375],[740,360],[844,390],[932,430],[1280,720],[1366,768]];
-async function readable(page,selector,action){
+const shortScreens=[[740,250],[812,260]];
+async function readable(page,selector,action,screens=sizes){
   const screen=page.locator(selector);
-  for(const [width,height] of sizes){
+  for(const [width,height] of screens){
     await page.setViewportSize({width,height});
     const label=selector+' '+(action||'вход')+' '+width+'×'+height;
     const state=await screen.evaluate(el=>{
@@ -63,7 +64,8 @@ async function readable(page,selector,action){
       assert.equal(await screen.locator('.closepay,[data-act="pay-free"]').count(),2,evidence);
     }
   }
-  await page.setViewportSize({width:568,height:320});
+  const [width,height]=screens[0];
+  await page.setViewportSize({width,height});
 }
 
 async function intersection(){
@@ -219,6 +221,7 @@ try{
     {contentType:'text/html',body:html.replace('</head>','<script>window.AUTH_PROVIDERS=["vk","yandex"];window.PREMIUM_WEB=true</script></head>')}:{status:404}));
   guest.on('pageerror',e=>errors.push(e.message));
   for(const [mode,act] of [['skip','resume'],['wrong','mistakes'],['ok','more']]){
+    if(mode==='ok')await guest.setViewportSize({width:740,height:250});
     await guest.goto(root);
     await guest.evaluate(mode=>{
       localStorage.removeItem(pddKey());
@@ -238,6 +241,7 @@ try{
     const primary=guest.locator('.pdd-page button[data-focus]');
     assert.equal(await primary.count(),1,mode);
     assert.equal(await primary.getAttribute('data-act'),'pdd:'+act);
+    if(mode==='ok')await readable(guest,'#pddEnd',act,shortScreens);
     await readable(guest,'#pddEnd',act);
     const summary=await guest.locator('.pdd-page').innerText();
     if(mode==='skip')assert.doesNotMatch(summary,/справился|пройдены/i);
@@ -272,6 +276,15 @@ try{
       }
       console.log('✓ Сравнение не меняет результат (@app-pdd-frame-compare)');
     }
+    if(mode==='ok'){
+      const end=guest.locator('#pddEnd');
+      assert.match(await end.locator('h2').innerText(),/Прогноз 38\/13/);
+      assert.match(await primary.innerText(),/Открыть за 149 ₽ навсегда/);
+      assert.match(await end.locator('[data-act="pdd:repeat"]').innerText(),/Повторить 2 билета бесплатно/);
+      await end.locator('[data-act="pdd:guess:dps"]').tap();
+      assert.equal(await end.locator('[aria-pressed=true]').innerText(),'Только ДПС');
+      assert(await guest.evaluate(()=>!payScreen&&!pdd&&pddProgress().answers.b38q13==null));
+    }
     await primary.tap();
     if(mode==='ok'){
       assert.match(await guest.locator('.paywall').innerText(),/149 ₽ навсегда/);
@@ -279,6 +292,18 @@ try{
       await readable(guest,'.ticket-pay');
       await guest.locator('[data-act="pay-close"]').tap();
       assert.equal(await primary.getAttribute('data-act'),'pdd:more');
+      await readable(guest,'#pddEnd','more',shortScreens);
+      await primary.tap();
+      await guest.locator('[data-act="pay-free"]').tap();
+      assert.equal(await guest.locator('#pddEnd [aria-pressed=true]').innerText(),'Только ДПС');
+      await readable(guest,'#pddEnd','more',shortScreens);
+      await guest.setViewportSize({width:812,height:260});
+      await guest.locator('[data-act="pdd:repeat"]').tap();
+      assert.equal(await guest.evaluate(()=>pddCurrent()?.id),'b11q15');
+      await guest.locator('[data-act="pdd:select:0"]').tap();
+      await guest.locator('[data-act="pdd:wheel"]').tap();
+      assert.equal(await guest.evaluate(()=>!payScreen&&!paused&&pdd?.lesson?.id),'b11q15');
+      console.log('✓ Бесплатный повтор без прокрутки (@app-pdd-free-repeat)');
     }else assert.equal(await guest.evaluate(()=>pddCurrent().id),'b11q15');
   }
   await guest.close();

@@ -1148,7 +1148,7 @@ body.touch #overlay .replay-options [data-act="coach-errors"]{background:#1b4264
   #overlay .pdd-tools:has([data-act="pdd:reveal"],[data-act="pdd:confirm"],[data-act="pdd:test"]) button{width:auto;flex:auto;padding:6px 5px}
 }
 @media(max-width:520px){
-  .series h1 small{display:none}
+  .series h1 small:not([role="status"]){display:none}
   #overlay .ticket.series h1{font-size:15px}
   #overlay .pdd-topics{font-size:14px;padding:7px}
 }
@@ -1173,6 +1173,16 @@ body.touch #overlay .replay-options [data-act="coach-errors"]{background:#1b4264
 #overlay .series .choices button[aria-pressed=true]{background:#194671;box-shadow:inset 0 0 0 2px #8cd3ff}
 @media(min-height:651px){#pddEnd:has(canvas){grid-template-columns:1fr;text-align:center}#pddEnd canvas{max-height:35vh;width:auto;max-width:100%;margin:auto}}
 @media(max-height:350px){#pddEnd{gap:4px 12px;padding-bottom:8px}#overlay #pddEnd p{line-height:1.2}#overlay #pddEnd>div:last-child button[data-act]{min-height:40px;margin-top:4px;font-size:14px}}
+#overlay #pddEnd .pdd-offer .ghost[data-act="pdd:repeat"]{color:#e4f2ff;box-shadow:inset 0 0 0 1px #547998}
+#overlay #pddEnd .choices button[aria-pressed=true]{color:white}
+#overlay #pddEnd .choices button[aria-pressed=true]::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#8cd3ff;margin-right:4px}
+@media(max-height:319px){
+  #pddEnd .pdd-offer{display:grid;grid-template-columns:1fr 1fr;column-gap:6px}
+  #pddEnd .pdd-offer>:not(button),#pddEnd .pdd-offer>button:only-of-type{grid-column:1/-1}
+  #overlay #pddEnd .pdd-offer h2{font-size:16px;margin-bottom:3px}
+  #overlay #pddEnd .pdd-offer p{font-size:14px}
+  #overlay #pddEnd .pdd-offer>button[data-act]{padding:4px;line-height:1.15}
+}
 .pdd-theory{display:flex;align-items:center;justify-content:center;gap:14px;padding:24px 14px;border:1px solid #335875;background:#102f4d;color:#ddf0ff;border-radius:12px}
 .pdd-theory svg{width:50px;flex-shrink:0;color:#7dcaff}
 .pdd-theory strong{font-size:clamp(16px,2.1vw,22px);line-height:1.28}
@@ -10418,7 +10428,7 @@ function pddDriveRetry(id){
 function pddTestDrive(id){
   const q=pddCurrent();
   if(q?.id!==id||!pddDriveRetry(id))return;
-  pddSelected={q,n:pddProgress().driveOnly[id],wasMissed:true,solo:true};
+  pddSelected={q,owner:pddKey(),n:pddProgress().driveOnly[id],wasMissed:true,solo:true};
   if(AN_DEBUG)console.info('[pdd] самостоятельный повтор',id);
   pddStart('series');
 }
@@ -10462,20 +10472,20 @@ function pddEnd(){
   const retry=remaining?'resume':'repeat',label=remaining?owner?'Продолжить практику':'Попробовать бесплатно':'Пройти заново';
   const review=miss&&stats.answers>0,drive=review&&pddDriveRetry(pddMissed()[0]);
   const teaser=!owner&&!review&&!remaining;
-  const offer=!owner&&sell?pddButton('more',(teaser?'За руль · ':'Открыть за ')+PAY.price+' навсегда',!teaser):'';
+  const offer=!owner&&sell?pddButton('more','Открыть за '+PAY.price+' навсегда',!teaser):'';
   const title=teaser?'Оба заезда пройдены':drive?'Повтори заезд':review?'Вопросы для повтора':owner?'Пройдено '+(ids.length-remaining)+' из 100':
     !stats.answers?'Попробуй первый заезд':stats.drives?'Остался один заезд':'Попробуй за рулём';
   const note=drive?'Ответ верный. Попробуй без подсказки.':review?'Осталось повторить · '+miss:!owner&&!stats.answers?'Выбери ответ и проедь перекрёсток из салона.':
     'Верно с первого раза · '+stats.correct+' из '+stats.answers+'<br>Успешных заездов · '+stats.drives+' из '+(owner?87:2);
   const primary=review?pddButton('mistakes',drive?'Проверить себя':'Повторить ошибки'):teaser?offer:'';
-  const again=pddButton(retry,label,!!primary);
+  const again=pddButton(retry,teaser?'Повторить 2 билета бесплатно':label,!!primary);
   const example=review?pddMissed()[0]:pddFollowing();
   const preview=teaser?'<canvas width="840" height="468" data-preview aria-label="На зелёный навстречу едет машина, справа подъезжает ДПС"></canvas>':owner?'':'<canvas width="1080" height="402" data-example="'+example+'" aria-label="Перекрёсток из билета"></canvas>';
-  const content=teaser?'<h2>38/13 · Налево на зелёный. Кого пропустишь?</h2><p>Встречная едет прямо. Справа ДПС с сиреной.</p><div class="choices">'+pddGuesses()+'</div>':
+  const content=teaser?'<h2>Прогноз 38/13 · Кому уступишь?</h2><p>Налево на зелёный. Встречная едет прямо, справа ДПС с сиреной.</p><div class="choices">'+pddGuesses()+'</div>':
     '<p>'+note+'</p>';
   const compare=teaser&&PDD_TRIAL[0].id==='b11q15'?pddButton('compare','Сравнить',true):'';
   return '<section class="ticket series" id="pddEnd">'+menuHead(title).replace(' data-focus','').replace('</h1>','</h1>'+compare)+
-    preview+'<div>'+content+
+    preview+(teaser?'<div class="pdd-offer">':'<div>')+content+
     (teaser&&sell?'<p>Ещё 98 вопросов · 85 заездов</p>':'')+
     (primary+again+(!teaser?offer:'')).replace('<button ','<button data-focus ')+'</div></section>';
 }
@@ -10490,15 +10500,19 @@ function pddFeedback(q,n){
     +row(true,q.answer,ok?'Верно':'Правильный ответ')+'</div><p>'+esc(q.why)+' <span>'+esc(q.rule)+'</span></p>'
     +(q.scene?'<button data-act="pdd:wheel" data-focus>Проехать из салона</button>':'<button data-act="pdd:question" data-focus>Ответить ещё раз</button>')+'</div>';
 }
-function pddSeries(tab){
+function pddSelectionMatches(q){
+  return !!q && pddSelected?.q===q && pddSelected.owner===pddKey();
+}
+function pddSeries(tab,resetChoice){
   const q=pddCurrent();
   if(!q){pddViewed=null;return pddIndex(null,pddEnd());}
   pddOfferSeen=false;
   if(tab==='series'&&pddViewed!==q.id)track('pdd_view',pddTags(pddViewed=q.id));
-  const solution=tab==='solution' && pddSelected?.q===q;
+  const solution=tab==='solution' && pddSelectionMatches(q);
   const forecast=!solution&&pddPaid()&&q.id==='b38q13'&&q.guesses.includes(pddGuess());
   const extra=PDD_EXTRA.includes(q.id),ids=extra?PDD_EXTRA:pddAvailable();
-  const title=esc(q.title)+' <small>'+(ids.indexOf(q.id)+1)+' из '+ids.length+'</small>';
+  const title=esc(q.title)+(resetChoice?' <small role="status">Выбери ответ заново</small>':
+    ' <small>'+(ids.indexOf(q.id)+1)+' из '+ids.length+'</small>');
   const hint=forecast?'Можешь изменить прогноз':!q.scene?'Теория и безопасность · Без заезда':solution?
     q.partial?'Часть ситуации. '+esc(q.partial):pddSelected.solo?'Без подсказок':['b11q15','b12q15','b38q13'].includes(q.id)?'Руль поворачивается сам':q.scene.mode==='act'?'Выбери манёвр и управляй педалями':MOB?'Управляй газом и тормозом на экране':'Газ ↑ или W · тормоз ↓ или S':q.id==='b12q15'?'Что изменилось на перекрёстке?':'Выбери ответ, затем садись за руль';
   const picture=q.scene?'<canvas width="1080" height="402" role="img" aria-label="'+esc(q.question)+'"></canvas>':
@@ -10638,7 +10652,7 @@ function pddSeriesAction(a){
     answers[q.id]??=+(n===q.answer);
     (book.live??={})[q.id]??=+(n===q.answer);
     book.skipped=(book.skipped||[]).filter(id=>id!==q.id);
-    pddSelected={q,n,wasMissed:book.missed?.includes(q.id),solo:!!q.scene&&(!!book.queue||!first||q!==PDD_TRIAL[0]&&!!q.scene.choices)};
+    pddSelected={q,n,owner:pddKey(),wasMissed:book.missed?.includes(q.id),solo:!!q.scene&&(!!book.queue||!first||q!==PDD_TRIAL[0]&&!!q.scene.choices)};
     if(n!==q.answer)delete book.driveOnly?.[q.id];
     if(!q.scene||n!==q.answer)pddMark(q.id,n===q.answer);
     if(q.scene)pddSave();
@@ -10652,12 +10666,15 @@ function pddSeriesAction(a){
     if(confirm)return pddStart('series');
     return menuGo('pdd','solution','main');
   }
-  if(a==='reveal'&&menu.tab==='solution'&&q&&pddSelected?.q===q){
+  if((a==='wheel'||a==='reveal')&&menu.tab==='solution'&&!pddSelectionMatches(q))
+    return menuGo('pdd','solution','main');
+  if(a==='reveal'&&menu.tab==='solution'){
     pddSelected.solo=false;
     return menuGo('pdd','solution','main');
   }
   if(a==='wheel'){
-    if(menu.tab==='solution' && q?.scene && pddSelected?.q===q){
+    if(menu.tab==='solution' && q?.scene){
+      if(AN_DEBUG)console.info('[pdd] за руль',q.id,menu.tab);
       const rect=ovCard.querySelector('.series canvas')?.getBoundingClientRect();
       pddStart('series');
       if(pdd.engine.pilot)pddZoom(rect);
@@ -10691,9 +10708,9 @@ function pddCompare(){
     '<p role="status">Сравни перекрёстки в билетах 11 и 12.</p><footer>'+
     pddButton('light','Светофор',true)+pddButton('sign','Знаки',true)+pddButton('return','К итогам')+'</footer></section>';
 }
-function pddHTML(tab){
+function pddHTML(tab,resetChoice){
   if(tab==='compare')return pddCompare();
-  if(tab==='series'||tab==='solution')return pddSeries(tab);
+  if(tab==='series'||tab==='solution')return pddSeries(tab,resetChoice);
   if(tab==='review' && pdd?.result) return pddReview();
   const next=pddNext();
   if(tab==='q' && (next==='q' || next==='done')) return pddQuiz();
@@ -10984,6 +11001,7 @@ function pddZoom(rect){
 }
 function pddAction(a){
   if(menu.scr==='pdd'&&!payScreen){
+    if(acct&&!sameProfile(acct.id))return authChanged();
     if(a==='compare'&&$('pddEnd')?.querySelector('[data-act="pdd:compare"]'))return menuGo('pdd','compare','main');
     if(menu.tab==='compare'){
       if(a==='return')return menuGo('pdd','series','main');
@@ -18924,6 +18942,12 @@ function menuGo(scr, tab, from){
          : MENU_SECTIONS[menu.scr] ? menu.from
          : game.done ? 'done' : menu.root==='main' ? 'main' : 'game';
   tab = tab || menuTabDefault(scr);
+  const resetChoice=scr==='pdd'&&tab==='solution'&&!pddSelectionMatches(pddCurrent());
+  if(resetChoice){
+    if(AN_DEBUG)console.warn('[pdd] выбор сброшен',pddCurrent()?.id,tab,'series');
+    pddSelected=null;
+    tab='series';
+  }
   if(scr!==menu.scr) menu.note='';
   /* перерисовка того же экрана (переключатель, вкладка входа) не должна сбрасывать прокрутку и фокус */
   const same = scr===menu.scr && tab===menu.tab, body=ovCard.querySelector('.mbody');
@@ -18933,7 +18957,7 @@ function menuGo(scr, tab, from){
   const ae=document.activeElement, focusAct = same && scr!=='pdd' && ae && ovCard.contains(ae) ? ae.dataset.act : null;
   if(menu.scr==='pdd')pddKeepShelf();
   const html = scr==='main' ? startHTML() : scr==='pause' ? pauseHTML() : scr==='training' ? trainingHTML(tab)
-    : scr==='levels' ? levelPickHTML(tab) : scr==='pdd' ? pddHTML(tab) : scr==='exam' ? menuExamHTML()
+    : scr==='levels' ? levelPickHTML(tab) : scr==='pdd' ? pddHTML(tab,resetChoice) : scr==='exam' ? menuExamHTML()
     : scr==='profile' ? menuProfileHTML() : scr==='settings' ? menuSettingsHTML(tab) : menuHelpHTML(tab);
   showOv(html, scr==='main' ? 'main' : scr==='pause' ? 'pause' : scr==='training' ? 'training' : 'panel');
   menu.scr=scr; menu.tab=tab; menu.from=from; menuSync();
