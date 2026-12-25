@@ -172,6 +172,68 @@ async function lesson(width){
   return {p,advance,hold};
 }
 
+await check('инструктор объясняет выбор кнопки (@app-shift-feedback)',async()=>{
+  for(const width of [568,844]){
+    const p=await stoppedClock(width);
+    const tap=async sel=>{await p.locator(sel).tap();await p.evaluate(()=>advance(.04))};
+    const expectCue=async (text,cue)=>{
+      const feedback=await p.evaluate(()=>{
+        const el=$('coach').querySelector('.cm'),r=el.getBoundingClientRect();
+        const keys=[...document.querySelectorAll('#touchui .drive-cue')];
+        return {text:el.innerText,keys:keys.map(k=>k.dataset.hold||k.dataset.gear),
+          fits:r.x>=0 && r.right<=innerWidth && r.y>=0 && r.bottom<=innerHeight &&
+            el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1};
+      });
+      assert.match(feedback.text,text);
+      assert.deepEqual(feedback.keys,cue?[cue]:[]);
+      assert.ok(feedback.fits,feedback.text);
+    };
+    for(const [sel,reason] of [
+      ['[data-gear=R]',/R.*назад.*вперёд.*нажми D/i],
+      ['[data-gear=N]',/N.*нейтрал.*нажми D/i],
+      ['[data-gear=P]',/P.*стои.*нажми D/i],
+      ['[data-hold=fwd]',/газ.*P.*нажми D/i],
+      ['[data-hold=left]',/рул.*нажми D/i],
+      ['[data-hold=back]',/тормоз.*нажми D/i],
+      ['#thand',/ручник.*нажми D/i],
+      ['[data-blink=R]',/поворотник.*нажми D/i]
+    ]){
+      await tap('#touchui '+sel);
+      await expectCue(reason,'D');
+      assert.deepEqual(await p.evaluate(()=>[car.sel,car.vel,car.steer,car.hand,driveGuide]),['P',0,0,false,'ready']);
+    }
+    await tap(gear);await expectCue(/едем/i,null);
+    await p.evaluate(()=>advance(1));
+    await tap('[data-hold=right]');await expectCue(/вправо.*прямо/i,null);
+    await tap('#pauseBtn');await tap('[data-act="resume"]');
+    await tap('[data-hold=left]');await expectCue(/рул.*ГАЗ/i,'fwd');
+    await tap('[data-hold=fwd]');await p.evaluate(()=>advance(12));
+    await tap('[data-hold=right]');await expectCue(/вправо.*влево.*◀/i,'left');
+    await tap('[data-hold=center]');await expectCue(/0.*выпрям.*◀/i,'left');
+    await tap('#thand');await expectCue(/ручник.*◀/i,'left');
+    await tap('#tgear [data-gear=P]');await expectCue(/инструктор.*держи ◀/i,'left');
+    await p.evaluate(()=>{holdInput('left');advance(2);input.left=false;advance(7)});
+    await tap('[data-hold=left]');await expectCue(/влево.*прямо.*0/i,'center');
+    await p.evaluate(()=>{holdInput('center');advance(1);input.center=false;for(let i=0;i<140 && !goalPoseOk();i++)advance(.1)});
+    await tap('[data-hold=fwd]');await expectCue(/газ.*тормоз/i,'back');
+    await tap('[data-hold=back]');await p.evaluate(()=>advance(1));
+    assert.deepEqual(await p.evaluate(()=>[game.parked,game.hits]),[true,0]);
+    await p.context().close();
+  }
+});
+
+await check('возврат подсказки тормоза после ошибки (@app-shift-feedback)',async()=>{
+  const p=await start(568,{trainer_brake_start:'1'});
+  const pedal=p.locator('[data-hold="back"]');
+  await pedal.dispatchEvent('pointerdown',{pointerId:72});
+  await p.locator('#tgear [data-gear=R]').tap();
+  assert.match((await refresh(p)).text,/назад.*нажми D/i);
+  await pedal.dispatchEvent('pointerup',{pointerId:72});
+  assert.match((await refresh(p)).text,/держи тормоз/i);
+  assert.equal(await p.locator('[data-hold="back"].drive-cue').count(),1);
+  assert.equal(await p.evaluate(()=>car.sel),'P');
+});
+
 await check('подсказки без звука (@app-shift-silent)',async()=>{
   for(const w of [568,667,844]){
     const {p,advance,hold}=await lesson(w);
