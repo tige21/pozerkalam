@@ -84,6 +84,20 @@ async function start(page,mobile){
 try{
   console.log('INFO /play/',build);
   for(const mobile of [false,true]){
+    const home=await open(mobile);
+    await home.goto(site);
+    const trial=home.getByRole('link',{name:'Попробовать бесплатно',exact:true});
+    if(mobile)await trial.tap();
+    else await trial.press('Enter');
+    await home.waitForURL(play);
+    if(mobile)await home.setViewportSize({width:568,height:320});
+    await home.locator('[data-act="play"]').waitFor();
+    assert.deepEqual(await home.evaluate(()=>[menu.scr,entries.length,!!pdd,game.runCounted||false]),['main',0,false,false]);
+    await home.goto(site);
+    await home.locator('#pdd .starts .other').click();
+    await home.locator('.series canvas').first().waitFor();
+    assert.equal(await home.evaluate(()=>pddCurrent().id),'b11q15');
+    await home.close();
     const article=await open(mobile);
     await article.goto(site);
     await article.locator('.practice a[href="/pdd/"]').click();
