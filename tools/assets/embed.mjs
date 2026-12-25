@@ -26,9 +26,9 @@ const END = '<!-- assets:end -->';
 const FAC_KEYS = ['panel-a', 'panel-b', 'panel-end', 'brick-red', 'brick-yellow', 'brick-end', 'plaster', 'shop-a', 'shop-b'].map((k) => 'fac-' + k);
 const FAC_JSON = path.join(SRC, 'fac.json');
 const FAC_MAX = 30 * 1024;
-/* q 80 для граней салона: на 2048 px разница с q 90 не видна, а вес меньше на треть */
+/* При q 80 автономная страница превышает лимит 2,5 МиБ. Сохраняем разрешение всех шести граней (#452). */
 const ASSETS = [
-  ...['pz', 'nz', 'px', 'nx', 'py', 'ny'].map((f) => ({ key: 'cabin-' + f, file: `cabin-${f}.png`, q: 80, required: true })),
+  ...['pz', 'nz', 'px', 'nx', 'py', 'ny'].map((f) => ({ key: 'cabin-' + f, file: `cabin-${f}.png`, q: 79, required: true })),
   /* куб салонного зеркала: из своей точки (у стекла зеркала), куб из глаза для него неверен */
   ...['pz', 'nz', 'px', 'nx', 'py', 'ny'].map((f) => ({ key: 'cmir-' + f, file: `cmir-${f}.png`, q: 80, required: true })),
   /* подушка руля на экране ≈100 px шириной: исходник 1194 px весил 219 КБ */

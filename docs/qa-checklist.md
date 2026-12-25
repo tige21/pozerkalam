@@ -4995,10 +4995,11 @@
 - **Когда** проверяется блок картинок
 - **Тогда** страница не больше 2,5 МиБ
 - **И** все грани куба на месте и это WebP
+- **И** до уменьшения для телефона передняя грань салона имеет сторону 2048 пикселей, две боковые по 1536, остальные по 1024
 
 ### Картинки встроены вне скрипта
 
-`dist-assets-outside-script` · руками · `specs/features/dist/assets.feature:20`
+`dist-assets-outside-script` · руками · `specs/features/dist/assets.feature:21`
 
 Ссылка: спецификация docs/superpowers/specs/2026-09-28-car-cabin-assets-design.md, раздел 3.4;
 

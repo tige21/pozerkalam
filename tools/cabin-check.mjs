@@ -118,6 +118,10 @@ check('куб салона распакован и рисуется вместо
   JSON.stringify({ ...okPage.frame, warns: okPage.warns.length, errors: okPage.errors }));
 
 if (okPage.frame.state === 'ready') {
+  const sizes = await okPage.page.evaluate(() => Object.fromEntries(cabinBake.faces.map(f => [f.key, f.size])));
+  check('разрешение шести граней салона сохранено (@dist-asset-budget)',
+    sizes.pz === 2048 && sizes.px === 1536 && sizes.nx === 1536 &&
+    sizes.nz === 1024 && sizes.py === 1024 && sizes.ny === 1024, JSON.stringify(sizes));
   const geo = await okPage.page.evaluate((fault) => {
     const faces = cabinBake.faces;
     const hoodDeg = Math.atan2(HOOD_Y - EYE.y, HOOD_Z - EYE.z) * 180 / Math.PI;
