@@ -7,7 +7,8 @@ function pddRoute(scene){
   const changed=timing&&second;
   const junctionTram=tram==='right'&&controller==='sideArm';
   const view=junctionTram?{fpFov:37,fpYaw:rad(10)}:undefined;
-  const rails=tram&&tram!=='left'&&tram!=='right',crossRails=['right','left','both'].includes(tram);
+  const crossRails=scene.tracks==='across',branch=scene.tracks==='branch';
+  const rails=branch||scene.tracks==='straight';
   const axis=rails?TRAM_HW:0, edge=axis+lanes*LANE_W;
   const lane=n=>axis+(n-0.5)*LANE_W;
   const reverse=turn==='reverse',yard=turn==='yard',curb=turn==='curb';
@@ -104,8 +105,11 @@ function pddRoute(scene){
         u=scene.preLeft?-1.65:TRAM_HW/2;
         shift(u,-7);
       }
-      const right=direction==='right',loop=direction==='u',r=loop?4.04:right?5.4:7.8,d=right?1:-1;
-      const z=loop?(action==='zebra'?-13:-2):right?(action==='second'?18:0)-1.65-r:(action==='near'?-1.65:1.65)-r;
+      const right=direction==='right',loop=direction==='u',d=right?1:-1;
+      const rightRadius=crossRails?4.4:5.4;
+      const r=loop?4.04:right?rightRadius:7.8;
+      const exitLane=LANE_W/2+(crossRails?TRAM_HW:0);
+      const z=loop?(action==='zebra'?-13:-2):right?(action==='second'?18:0)-exitLane-r:(action==='near'?-1:1)*exitLane-r;
       add(u,z);p.enter=p.len;
       for(let i=1;i<=(loop?80:40);i++){
         const a=PI*i/80;
@@ -220,12 +224,28 @@ function pddRoute(scene){
     if(reverse||pic==='bus')prop(b,'passenger',(scene.leftSide?-1:1)*(edge+0.52),reverse?-28:curb?0:-38,0.7,0.7,1.8);
   }
 
+  function branchRails(b){
+    const R=b.radius.X,m=markSink();
+    for(const c of [-TRAM_HW/2,TRAM_HW/2]){
+      for(const s of [-TRAM_GAUGE/2,TRAM_GAUGE/2]){
+        const at=(a,edge)=>{
+          const r=R-c-s+edge;
+          return {u:R-r*Math.cos(a),v:r*Math.sin(a)-R};
+        };
+        for(let i=0;i<32;i++){
+          const a=i*PI/64,z=(i+1)*PI/64;
+          markPoly(m,0,[at(a,-0.04),at(a,0.04),at(z,0.04),at(z,-0.04)]);
+        }
+      }
+    }
+    markFlush(b.dec,m,-R,R,RAIL_COL);
+  }
   function world(){
     const length=limit?545:125;
     const spec={stops:[],nodes:{},roads:[]};
     function road(a,b,cross=false){
       const count=cross?1:lanes;
-      spec.roads.push({a,b,lanes:count,name:cross?'Лесная':'Садовая',tram:cross?crossRails:rails,
+      spec.roads.push({a,b,lanes:count,name:cross?'Лесная':'Садовая',tram:cross?crossRails||branch&&a==='X':rails,
         solid:count>=2&&!scene.reversible||traffic==='follow'?'center':null});
     }
     if(scene.junction){
@@ -234,28 +254,32 @@ function pddRoute(scene){
       if(scene.second){
         spec.nodes.Y={u:0,v:18};
         road('X','Y');road('Y',[0,length]);road('Y',[67,18],true);
-      }else road('X',[0,length]);
+      }else if(!scene.noAhead)road('X',[0,length]);
       if(!scene.yard)road([-75,0],'X',true);
       if(!scene.tee)road('X',[75,0],true);
     }else road([0,-85],[0,length]);
     const b=cityWorld(spec);
+    if(scene.tracks)pddTrack(b,crossRails);
+    if(branch)branchRails(b);
     if(pic!=='5.15.1')b.dec=b.dec.filter(d=>d.fill!==MARK_COL||!d.polys?.some(p=>p.length===3));
     b.start={...start};
     b.obs=b.obs.filter(o=>o.kind!=='guide');
     b.city.props=b.city.props.filter(o=>o.v>25||o.v< -55);
     path=buildPath(start.u,start.v-C2R);
     const at=scene.signAt??(reverse?-5:scene.junction?-10:curb?-7:-18);
-    if(pic){
+    if(['yield','main','2.3.1'].includes(pic)){
+      const main={left:[0,3],right:[0,1],rightAcross:[1,2]}[scene.main]||(pic==='yield'?[1,3]:[0,2]);
+      pddSigns(b,main,edge,LANE_W+(crossRails?TRAM_HW:0),-at,scene.noAhead,pic==='2.3.1'?pic:'main');
+      if(pic==='2.3.1')for(const o of b.obs)if(o.pic===pic)o.panel=panelImage(pic);
+    }else if(pic){
       const side=scene.leftSide?-1:1;
-      if(['yield','main','bus','end40'].includes(pic))b.obs.push(sign(pic,side*(edge+0.6),at,PI));
+      if(['bus','end40'].includes(pic))b.obs.push(sign(pic,side*(edge+0.6),at,PI));
       else prop(b,'panel',edge+0.8,at,1.36,0.2,3.2);
     }
-    if(traffic==='emergency')b.obs.push(sign('main',edge+0.65,-13,PI));
     if(scene.light)b.obs.push({...trafficLight(edge+0.55,-8,PI),pddLight:changed?'red':'green'});
     if(scene.blink)prop(b,'blinker',edge+0.65,-7);
-    if(scene.main)prop(b,'priority',edge+0.6,at,1,0.2,1.68);
     if(tram==='blocked'||traffic==='rail')prop(b,'tramLight',1.6,-7,1.44,0.28,5.3);
-    if(controller)prop(b,'controller',turn==='left'?2.5:-0.8,0,0.55,0.6,1.96);
+    if(controller)prop(b,'controller',tram==='parallel'?TRAM_HW+0.15:turn==='left'?2.5:-0.8,0,0.55,0.6,1.96);
     if(scene.light||controller)stoplineDec(b.dec,original,line,0,LANE_W);
     if(scene.triangles)for(let i=-2;i<=2;i++){
       const u=original+i*0.62;
@@ -538,7 +562,7 @@ function pddRoute(scene){
           g.beginPath();g.moveTo(34,154);g.lineTo(158,154);g.lineTo(climb?146:46,108);g.fillStyle=black;g.fill();
           text(climb?'7%':'10%',29,black,climb?83:105,106);
         }
-      }else if(code.startsWith('8.')||code==='↓'||code==='5.23.1'||code.startsWith('priority')){
+      }else if(code.startsWith('8.')||code==='↓'||code==='5.23.1'){
         box(0,41,192,110,white);g.strokeStyle=black;g.lineWidth=5;g.strokeRect(4,45,184,102);
         if(code==='5.23.1')text('ГОРОД',39,black);
         else if(code==='↓')text('↓',103,black);
@@ -549,9 +573,6 @@ function pddRoute(scene){
         }else if(code==='8.4.1'){
           box(37,71,79,41,black);box(121,85,29,27,black);
           for(const x of [57,101,135])circle(x,116,10,black);
-        }else if(code.startsWith('priority')){
-          line(black,5,96,55,96,137);line(black,5,44,96,148,96);
-          line(black,17,96,code==='priorityrightAcross'?55:137,96,96,code==='priorityleft'?44:148,96);
         }else{
           if(code.startsWith('8.6.')){
             line(black,7,15,133,141,133,141,110,176,110);
@@ -627,8 +648,7 @@ function pddRoute(scene){
       const [face,plate]=pic.replace(' ↓',' + ↓').split(' + ');
       post(2.6);board(u,v-0.1,2.52,0.61,face);
       if(plate)board(u,v-0.1,1.57,0.56,plate);
-    }else if(model==='priority')board(u,v-0.1,0.94,0.48,'priority'+scene.main);
-    else if(['truck','bus','trailer'].includes(model)){
+    }else if(['truck','bus','trailer'].includes(model)){
       const f=fuv(o.yaw),r=ruv(o.yaw),bus=model==='bus',trailer=model==='trailer';
       const box=(x,y,z,w,h,l,c)=>pushBox(u+x*r.u+z*f.u,y,v+x*r.v+z*f.v,w,h,l,o.yaw,c);
       const half=o.w/2;
@@ -778,8 +798,10 @@ function pddRoute(scene){
       const eye={x:-4.2,y:2.45,z:-14};
       return setCam(eye,{x:eye.x,y:1.44,z:0},null,Math.atan(VP.h/VP.w*0.7)*360/PI);
     }
+    if(traffic==='tramLeft')return setCam({x:0,y:4.7,z:-36},{x:0,y:1.6,z:0},null,Math.atan(VP.h/VP.w*0.96)*360/PI);
+    if(controller&&tram==='parallel')return setCam({x:-4.85,y:2.45,z:-36},{x:-1.6,y:1.58,z:0},null,Math.atan(VP.h/VP.w*0.34)*360/PI);
     const close=controller&&!tram;
-    const advance=traffic==='beside'?-8:close?20:scene.junction&&!tram&&traffic!=='emergency'?lanes>=3?5:10:0;
+    const advance=traffic==='beside'?-8:scene.extra?3:close?20:scene.junction&&!tram&&traffic!=='emergency'?lanes>=3?5:10:0;
     const side=traffic==='turnRightSide';
     const eye={x:side?-3.2:-start.u,y:2.12,z:start.v+1.35+advance};
     const width=side?0.57:close?0.39:scene.junction?0.84:0.54;

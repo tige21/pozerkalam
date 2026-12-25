@@ -81,6 +81,8 @@ function pddBuild(scene,originalWorld=pddWorld,originalMove=pddJunctionMove){
     const b=road();
     b.city.props=b.city.props.filter(o=>o.v>10 || o.v< -60);
     for(const obj of scene.objects)place(b,obj);
+    if(scene.sign==='main'||scene.kind==='stop')
+      pddSigns(b,scene.kind==='stop'?[1,3]:[0,2],LANE_W,LANE_W,10);
     return b;
   }
   function stop(result){

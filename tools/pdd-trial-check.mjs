@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import path from 'node:path';
+import {checkRails,checkSigns} from './pdd-intersection.mjs';
 import {listen} from './pdd-studio.mjs';
 
 const pw=createRequire(path.resolve(process.env.PW_DIR||'/tmp/pw','package.json'))('playwright-core');
@@ -17,6 +18,10 @@ try{
     doAct('menu:pdd');
     return [!!pddPack,...pddItems().map(q=>q.id)];
   }),[false,'b11q15','b12q15']);
+  await checkRails(page,{'11/15':'across','12/15':'across'});
+  console.log('✓ Рельсы без разрыва (@app-pdd-trial-rail-continuity)');
+  await checkSigns(page,{'11/15':['MYMY',null,3.3,6.5],'12/15':['MMYY',[0,1],3.3,6.5]});
+  console.log('✓ Знаки и вид с обратной стороны (@app-pdd-trial-approach-signs)');
   for(const [i,id] of ['b11q15','b12q15'].entries()){
     const actors=await page.evaluate(id=>{
       pddGo(id);
@@ -29,7 +34,7 @@ try{
       const right=level.rend.find(o=>o.u>0&&['car','truck'].includes(o.kind));
       return {
         sign:level.rend.some(o=>o.kind==='sign'&&o.pic==='main'),
-        plate:level.rend.some(o=>o.model==='priority'),
+        plate:level.rend.some(o=>o.plate),
         light:level.rend.some(o=>o.model==='blinker'),
         tram:level.rend.some(o=>o.kind==='tram'&&o.u<0),
         right:right?.kind,blink:right?.blink||null
