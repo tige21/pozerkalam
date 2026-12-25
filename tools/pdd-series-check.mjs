@@ -29,6 +29,30 @@ const roll=async yieldRight=>{
   },yieldRight);
 };
 try{
+  await check('Повтор выбора после сброса (@app-pdd-choice-recovery)',async()=>{
+    await page.setViewportSize({width:740,height:250});
+    for(const refresh of [true,false]){
+      await page.goto(url);
+      await page.evaluate(()=>{localStorage.removeItem(pddKey());pddBook=null;});
+      await tap('menu:pdd');
+      await tap('pdd:select:0');
+      await page.evaluate(refresh=>{
+        clearPremiumLevels();
+        if(refresh)acctRerender();
+      },refresh);
+      if(!refresh)await tap('pdd:wheel');
+      assert.equal(await page.evaluate(()=>menu.tab),'series');
+      const notice=page.locator('.series [role="status"]');
+      assert(await notice.isVisible(),'На низком экране скрыта просьба повторить выбор');
+      assert.match(await notice.innerText(),/выбери ответ заново/i);
+      await tap('pdd:select:1');
+      assert(await page.evaluate(()=>!pdd&&!payScreen&&pddSelected?.n===1));
+      await tap('pdd:wheel');
+      assert(await page.evaluate(()=>pdd?.lesson?.id==='b11q15'&&!paused));
+    }
+    await page.evaluate(()=>localStorage.removeItem(pddKey()));
+    await page.setViewportSize({width:844,height:390});
+  });
   await check('Игра без конструктора (@app-pdd-series-local)',async()=>{
     await page.goto(url);
     assert(await button('menu:pdd').isVisible());
@@ -195,6 +219,61 @@ try{
     assert.equal(await button('pdd:guess:both').getAttribute('aria-pressed'),'true');
     await tap('pdd:repeat');
     assert(await page.evaluate(()=>pddCurrent().id==='b11q15'&&!pddProgress().guess));
+    assert.deepEqual(errors,[]);
+  });
+  await check('За руль после поворота телефона (@app-pdd-wheel-rotate)',async()=>{
+    const portrait={width:390,height:844},landscape={width:844,height:390};
+    const turnToLandscape=async()=>{
+      const rotate=page.locator('#rotate');
+      await rotate.waitFor({state:'visible'});
+      await page.setViewportSize(landscape);
+      await rotate.waitFor({state:'hidden'});
+    };
+    const completed={version:1,first:{},last:{},cursor:'end',passed:['b11q15','b12q15'],answers:{b11q15:1,b12q15:1}};
+    await page.setViewportSize(portrait);
+    for(const repeat of [false,true])for(const id of ['b11q15','b12q15']){
+      for(const correct of [true,false])for(const turn of [false,true]){
+        const label=JSON.stringify({id,repeat,correct,turn});
+        await page.evaluate(book=>{
+          if(book)localStorage.setItem(pddKey(),JSON.stringify(book));
+          else localStorage.removeItem(pddKey());
+        },repeat?completed:null);
+        await page.reload();
+        if(page.viewportSize().width===portrait.width)await turnToLandscape();
+        await tap('menu:pdd');
+        if(repeat)await tap('pdd:repeat');
+        if(id==='b12q15')await tap('pdd:skip');
+        const answer=await page.evaluate(correct=>{
+          const q=pddCurrent();
+          window.drives=[];
+          track=name=>{if(name==='pdd_drive_open'||name==='pdd_drive_start')drives.push(name);};
+          return correct?q.answer:(q.answer+1)%q.answers.length;
+        },correct);
+        await tap('pdd:select:'+answer);
+        if(turn){
+          await page.setViewportSize(portrait);
+          await turnToLandscape();
+        }
+        const point=await button('pdd:wheel').evaluate(el=>{
+          const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+          const choice=el.closest('.explain').querySelector('[role="status"]').innerText;
+          return {x,y,inside:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,
+            hit:el.contains(document.elementFromPoint(x,y)),tab:menu.tab,id:pddSelected?.q.id,n:pddSelected?.n,
+            shown:choice.includes(pddSelected?.q.answers[pddSelected.n])};
+        });
+        assert(point.inside&&point.hit&&point.shown&&point.tab==='solution'&&point.id===id&&point.n===answer,label+' '+JSON.stringify(point));
+        await page.touchscreen.tap(point.x,point.y);
+        await page.locator('body.pdd-driving').waitFor();
+        assert(await page.evaluate(id=>pdd.lesson.id===id&&opt.camMode===CAM_FP&&!paused&&!payScreen&&!input.fwd&&!pdd.started,id),label);
+        const gas=await page.locator('[data-hold="fwd"]').boundingBox();
+        await page.mouse.move(gas.x+gas.width/2,gas.y+gas.height/2);
+        await page.mouse.down();
+        await page.waitForFunction(()=>input.fwd&&pdd.started&&car.vel>0);
+        await page.mouse.up();
+        assert(await page.evaluate(id=>!input.fwd&&!paused&&!payScreen&&pdd.lesson.id===id,id),label);
+        assert.deepEqual(await page.evaluate(()=>drives),['pdd_drive_open','pdd_drive_start'],label);
+      }
+    }
     assert.deepEqual(errors,[]);
   });
   await check('Два заезда с ошибкой и продолжением (@app-pdd-series)',async()=>{

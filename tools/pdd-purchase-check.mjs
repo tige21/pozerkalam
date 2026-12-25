@@ -159,6 +159,19 @@ try {
     assert.equal(await buyer.locator('.pdd-nav [aria-current]').getAttribute('data-act'),'pdd:jump:'+id);
   }
   console.log('✓ Все 98 платных вопросов и 7 тренировок доступны, теория без заезда');
+  await choose(buyer,'b11q15');
+  await tap(buyer,'pdd:select:0');
+  assert(await buyer.evaluate(()=>authMe()));
+  assert(await buyer.evaluate(()=>pddPaid()&&pddSelected?.n===0&&menu.tab==='solution'));
+  const account=await buyer.evaluate(()=>({id:acct.id,payment_access:'public'}));
+  await buyer.route('**/api/v1/me',r=>r.fulfill({json:{account,entitlements:[]}}),{times:1});
+  assert(await buyer.evaluate(()=>authMe()));
+  await catalog(buyer,false);
+  assert(await buyer.evaluate(()=>!pddPaid()&&!pddSelected&&menu.tab==='series'));
+  await tap(buyer,'pdd:select:1');
+  assert(await buyer.evaluate(()=>pddSelected?.n===1&&pddCurrent().id==='b11q15'));
+  await buyer.evaluate(()=>authDrop('','expired'));
+  assert(await buyer.evaluate(()=>menu.scr==='main'&&!pddSelected&&!pdd&&!acct));
   await buyer.close();
   const other=await open((await fixture({provider:'yandex'})).session);
   await tap(other,'menu:pdd');
@@ -246,8 +259,19 @@ try {
   });
   assert.deepEqual(started,['b38q13',sandbox?'both':'dps',+sandbox,+sandbox,false,!sandbox,true]);
   assert.equal(creates,1);
-  assert.deepEqual(errors,[]);
   console.log('✓ 38/13 · прогноз пережил перезапуск, зачтён при старте (@acct-pdd-forecast-resume)');
+  await forecast.keyboard.press('Escape');
+  await tap(forecast,'pdd:exit');
+  await choose(forecast,'red');
+  await tap(forecast,'pdd:select:1');
+  const [second]=await Promise.all([forecast.waitForEvent('popup'),forecast.evaluate(()=>{window.open('about:blank');})]);
+  await second.evaluate(()=>localStorage.setItem('pz_auth',JSON.stringify({acct:{id:'other'},refresh:'local'})));
+  await second.close();
+  await tap(forecast,'pdd:wheel');
+  assert(await forecast.evaluate(()=>menu.scr==='main'&&!pddSelected&&!pdd&&!acct&&!pddPaid()));
+  assert.equal(await forecast.evaluate(()=>authRead()?.acct.id),'other');
+  assert.deepEqual(errors,[]);
+  console.log('✓ Обновление прав, истечение сессии и смена профиля (@acct-pdd-choice-refresh)');
 } finally {
   await browser?.close();
   service?.stdin.end();
