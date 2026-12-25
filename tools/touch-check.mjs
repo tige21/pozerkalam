@@ -67,6 +67,12 @@ for(const [width,height] of [...sizes,[1280,720],[1366,768],[1536,864]]){
       if(t===level.marks.stop.label) pill=labelBoxes.at(-1);
       text(t,x,y);
     };
+    if(MOB){
+      updateHUD();render(.016);
+      if(pill) stop.push({early:pill});
+      selectGear('D');
+      for(let f=0;f<120;f++) simTick(1/60);
+    }
     for(const scale of MIR_SCALES){
       opt.mirScale=scale;
       updateHUD();render(.016);pill=null;render(.016);
