@@ -193,14 +193,16 @@ await check('инструктор объясняет выбор кнопки (@a
       ['[data-gear=N]',/N.*нейтрал.*нажми D/i],
       ['[data-gear=P]',/P.*стои.*нажми D/i],
       ['[data-hold=fwd]',/газ.*P.*нажми D/i],
-      ['[data-hold=left]',/рул.*нажми D/i],
-      ['[data-hold=back]',/тормоз.*нажми D/i],
-      ['#thand',/ручник.*нажми D/i],
-      ['[data-blink=R]',/поворотник.*нажми D/i]
+      ['[data-hold=back]',/тормоз.*нажми D/i]
     ]){
       await tap('#touchui '+sel);
       await expectCue(reason,'D');
       assert.deepEqual(await p.evaluate(()=>[car.sel,car.vel,car.steer,car.hand,driveGuide]),['P',0,0,false,'ready']);
+    }
+    for(const [key,reason] of [['ArrowLeft',/рул.*нажми D/i],['j',/ручник.*нажми D/i],['e',/поворотник.*нажми D/i]]){
+      await p.keyboard.press(key);
+      await p.evaluate(()=>advance(.04));
+      await expectCue(reason,'D');
     }
     await tap(gear);await expectCue(/едем/i,null);
     await p.evaluate(()=>advance(1));
@@ -210,7 +212,7 @@ await check('инструктор объясняет выбор кнопки (@a
     await tap('[data-hold=fwd]');await p.evaluate(()=>advance(12));
     await tap('[data-hold=right]');await expectCue(/вправо.*влево.*◀/i,'left');
     await tap('[data-hold=center]');await expectCue(/0.*выпрям.*◀/i,'left');
-    await tap('#thand');await expectCue(/ручник.*◀/i,'left');
+    await p.keyboard.press('j');await p.evaluate(()=>advance(.04));await expectCue(/ручник.*◀/i,'left');
     await tap('#tgear [data-gear=P]');await expectCue(/инструктор.*держи ◀/i,'left');
     await p.evaluate(()=>{holdInput('left');advance(2);input.left=false;advance(7)});
     await tap('[data-hold=left]');await expectCue(/влево.*прямо.*0/i,'center');
@@ -563,6 +565,113 @@ await check('границы обучения (@app-first-drive-training)',async(
   assert.equal(await p.evaluate(()=>menu.scr),'pause');
   await p.evaluate(()=>{openLevel(examLevelIdx(),'pick');doAct('brief');menuGo('pause')});
   assert.equal(await p.locator(button('menu:training')).count(),0);
+});
+
+await check('цель и управление по шагам (@app-drive-first-focus)',async()=>{
+  for(const w of [568,667,844]){
+    const p=await stoppedClock(w);
+    await p.evaluate(()=>advance());
+    assert.match(await p.locator('#coach').innerText(),/припарковаться.*слева.*нажми D/i);
+    assert.ok(await p.locator('.tsteer').isHidden());
+    assert.ok(await p.locator('#thand').isHidden());
+    assert.ok(await p.locator('[data-blink=L]').first().isHidden());
+    await p.locator(gear).tap();
+    await p.evaluate(()=>advance(.1));
+    assert.match(await p.locator('#coach').innerText(),/остановлю/i);
+    assert.ok(await p.locator('.tsteer').isVisible());
+    await p.evaluate(()=>advance(12));
+    assert.match(await p.locator('#coach').innerText(),/линии.*влево/i);
+    await p.context().close();
+  }
+});
+
+await check('помощь только при ошибках (@app-drive-feedback-replay)',async()=>{
+  for(const w of [568,667,844]){
+    const p=await driveToFinish(w);
+    const choice=p.locator(button('coach-errors'));
+    assert.equal(await choice.count(),1);
+    for(const action of ['coach-errors','again','guided-again','pick','next']){
+      const r=await p.locator(button(action)).boundingBox();
+      assert.ok(r && r.y>=0 && r.y+r.height<=p.viewportSize().height,action+JSON.stringify(r));
+    }
+    await choice.tap();
+    await refresh(p);
+    const coach=()=>p.locator('#coach').innerText();
+    assert.match(await coach(),/сам.*ошиб/i);
+    assert.deepEqual(await p.evaluate(()=>[driveGuide,game.lesson.mode]),['','feedback']);
+    const sizes=await p.evaluate(()=>[...document.querySelectorAll('#tgear span[data-gear],.tmid,.tdrive [data-hold]')].map(e=>{
+      const r=e.getBoundingClientRect();
+      return [e.dataset.gear||e.dataset.hold,r.width,r.height,[r.x+4,r.right-4].every(x=>document.elementFromPoint(x,r.y+r.height/2)===e)];
+    }));
+    assert.ok(sizes.every(([,w,h,free])=>w>=44 && h>=44 && free),JSON.stringify(sizes));
+    await p.locator(gear).tap();
+    await refresh(p);
+    assert.equal((await coach()).trim(),'');
+    await p.locator('[data-hold="right"]').dispatchEvent('pointerdown',{pointerId:45});
+    await p.evaluate(()=>{for(let i=0;i<20;i++)simTick(1/60);updateHUD()});
+    assert.ok(await p.evaluate(()=>car.vel>0 && car.steer>0));
+    assert.match(await coach(),/рано.*0/i);
+    assert.ok(await p.locator('[data-hold="center"].shift-cue').isVisible());
+    await p.locator('[data-hold="right"]').dispatchEvent('pointerup',{pointerId:45});
+    await p.locator('#pauseBtn').tap();
+    await p.locator(button('menu:training')).tap();
+    assert.match(await p.locator('#ovCard').innerText(),/ошиб/i);
+    await p.locator(button('back')).tap();
+    await p.locator(button('resume')).tap();
+    assert.equal(await p.evaluate(()=>game.lesson.mode),'feedback');
+    await p.evaluate(()=>{restart();selectGear('D');setBody(-3.3,-2.8,rad(90));updateHUD()});
+    assert.equal((await coach()).trim(),'');
+    await p.evaluate(()=>{setBody(-2.95,-2.8,rad(90));updateHUD()});
+    assert.match(await coach(),/влево/i);
+    assert.ok(await p.locator('[data-hold="left"].shift-cue').isVisible());
+    await p.evaluate(()=>{setBody(-2,-2.5,rad(52));car.steer=-CAR.maxSteer;updateHUD()});
+    assert.equal((await coach()).trim(),'');
+    await p.evaluate(()=>{setBody(-2,-2.5,rad(46));updateHUD()});
+    assert.match(await coach(),/выпрям.*0/i);
+    const passes=await p.evaluate(()=>[0,9,18,24].map(delay=>{
+      restart();
+      selectGear('D');
+      let turn,straight,stop,reverse=false;
+      for(let frame=0;frame<1440 && !game.parked && !game.hits;frame++){
+        simTick(1/60);
+        updateHUD();
+        const text=$('coach').innerText;
+        if(text.includes('влево')) turn??=frame;
+        if(text.includes('Выпрями')) straight??=frame;
+        if(text.includes('ТОРМОЗ')) stop??=frame;
+        if(text.includes('на R')) reverse=true;
+        input.left=turn!=null && frame>=turn+delay && car.steer>-CAR.maxSteer && straight==null;
+        input.center=straight!=null && frame>=straight+delay && !!car.steer;
+        input.back=stop!=null && frame>=stop+delay;
+      }
+      return [delay,game.parked,game.hits,reverse];
+    }));
+    assert.deepEqual(passes,[[0,true,0,false],[9,true,0,false],[18,true,0,false],[24,true,0,false]]);
+    for(const realistic of [true,false]){
+      await p.evaluate(v=>{
+        restart();driveIntro=false;opt.brakeStart=v;
+        input.back=true;selectGear('D');updateHUD();
+      },realistic);
+      assert.match(await coach(),/отпусти тормоз/i);
+    }
+    const near=await p.evaluate(()=>{
+      game.moved=true;
+      const g=level.goal;
+      return [.4,-.7].map(offset=>{
+        setBody(g.u+offset,g.v+offset,g.th);
+        lastClear=clearances();
+        selectGear('D'); updateHUD();
+        const d=$('coach').innerText;
+        selectGear('P'); updateHUD();
+        return [d,$('coach').innerText];
+      });
+    });
+    for(const text of near[0]) assert.match(text,/назад/i);
+    for(const text of near[1]) assert.match(text,/глубже|вперёд/i);
+    await p.evaluate(()=>{openLevel(9,'pick');updateHUD()});
+    assert.equal(await p.evaluate(()=>game.lesson.mode),'manual');
+    await p.context().close();
+  }
 });
 
 await check('выбор повтора и аналитика (@app-drive-repeat-choice)',async()=>{
